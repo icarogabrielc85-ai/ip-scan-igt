@@ -20,11 +20,11 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
-import i18n
-from i18n import SUPPORTED_LANGUAGES, set_current_language, tr
-from scanner_engine import HostRecord, ResourceItem, build_resources_for_host, classify_device
+import core.i18n as i18n
+from core.i18n import SUPPORTED_LANGUAGES, set_current_language, tr
+from core.scanner_engine import HostRecord, ResourceItem, build_resources_for_host, classify_device
 from main import MainWindow
-from internet_test_dialog import (
+from ui.internet_test_dialog import (
     InternetQualityDialog,
     load_dns_targets,
     save_dns_targets,
@@ -278,7 +278,7 @@ def run_e2e_tests():
 
     # 7. SNMP (UDP 161) Engine Test
     print("\n[TEST 7] Testando Motor de Auditoria SNMP (UDP 161 ASN.1 BER)...")
-    from snmp_engine import (
+    from core.snmp_engine import (
         OID_SYS_DESCR,
         OID_SYS_NAME,
         OID_SYS_UPTIME,
@@ -304,8 +304,8 @@ def run_e2e_tests():
 
     # 8. CVE Vulnerability Correlation Engine (SQLite) Test
     print("\n[TEST 8] Testando Motor de Correlação de Vulnerabilidades (CVEs SQLite)...")
-    from cve_engine import CVE_DB, compute_risk_summary
-    from nmap_engine import parse_nmap_output
+    from core.cve_engine import CVE_DB, compute_risk_summary
+    from core.nmap_engine import parse_nmap_output
     vulns = CVE_DB.correlate_host(
         open_ports=[21, 22, 23, 80, 8291],
         http_info="Apache/2.4.49 (Unix)",
@@ -332,7 +332,7 @@ def run_e2e_tests():
 
     # 9. Watchdog Continuous Monitoring Test
     print("\n[TEST 9] Testando Monitoramento Contínuo (Watchdog) e Diálogo de Eventos...")
-    from watchdog_engine import WatchdogDialog, WatchdogEvent, WatchdogWorker, append_watchdog_event, load_watchdog_events
+    from core.watchdog_engine import WatchdogDialog, WatchdogEvent, WatchdogWorker, append_watchdog_event, load_watchdog_events
     wd_dlg = WatchdogDialog(window, is_dark=False)
     assert wd_dlg is not None
     ev_test = WatchdogEvent(
@@ -366,7 +366,7 @@ def run_e2e_tests():
     # 11. Network Guard (Intruder, IP Conflict & ARP Spoofing) Test
     print("\n[TEST 11] Testando Network Guard (Intrusos, Conflito de IP e ARP Spoofing)...")
     import tempfile
-    from network_guard_engine import NetworkGuardDialog, NetworkGuardEngine
+    from core.network_guard_engine import NetworkGuardDialog, NetworkGuardEngine
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf:
         guard_tmp = tf.name
     try:
@@ -395,7 +395,7 @@ def run_e2e_tests():
 
     # 12. Audit Snapshots & Baseline Diff Engine Test
     print("\n[TEST 12] Testando Snapshots de Auditoria e Comparador de Mudanças (Baseline Diff)...")
-    from snapshot_engine import SnapshotDiffDialog, SnapshotManager, compare_host_maps
+    from core.snapshot_engine import SnapshotDiffDialog, SnapshotManager, compare_host_maps
     with tempfile.NamedTemporaryFile(suffix=".json", delete=False) as tf_s:
         snap_tmp = tf_s.name
     try:
@@ -429,8 +429,8 @@ def run_e2e_tests():
 
     # 13. UPnP / SSDP Discovery & Visual Traceroute Test
     print("\n[TEST 13] Testando Descoberta UPnP / SSDP (UDP 1900) e Traceroute Visual...")
-    from upnp_engine import UpnpDeviceInfo, parse_ssdp_headers, parse_upnp_xml
-    from traceroute_dialog import TraceHop, TracerouteDialog
+    from core.upnp_engine import UpnpDeviceInfo, parse_ssdp_headers, parse_upnp_xml
+    from ui.traceroute_dialog import TraceHop, TracerouteDialog
 
     raw_ssdp = (
         "HTTP/1.1 200 OK\r\n"
@@ -476,8 +476,8 @@ def run_e2e_tests():
 
     # 15. Editable "Apelido" Column, Reorganized Menus & User Manual PDF Test
     print("\n[TEST 15] Testando Coluna 'Apelido' Editável, Menus Separados e Manual em PDF...")
-    from scanner_engine import get_device_alias, save_device_alias
-    from manual_dialog import UserManualDialog, export_manual_to_pdf
+    from core.scanner_engine import get_device_alias, save_device_alias
+    from ui.manual_dialog import UserManualDialog, export_manual_to_pdf
 
     # Verify separated menus exist
     assert hasattr(window, "menu_scan") and window.menu_scan.actions(), "Menu Varredura deve existir"
@@ -522,7 +522,7 @@ def run_e2e_tests():
 
     # 16. Switch Port Identification Dialog (LLDP / CDP / SNMP) Test
     print("\n[TEST 16] Testando Identificador de Porta do Switch (LLDP / CDP / SNMP)...")
-    from lldp_dialog import LLDPSwitchDialog
+    from ui.lldp_dialog import LLDPSwitchDialog
     lldp_dlg = LLDPSwitchDialog(window, gateway_ip="192.168.1.1", is_dark=False)
     assert lldp_dlg is not None
     assert lldp_dlg.switch_widget.total_ports == 24

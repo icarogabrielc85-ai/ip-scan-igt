@@ -21,8 +21,8 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
 from PyQt5.QtWidgets import QApplication
 
-import scanner_engine
-from scanner_engine import (
+import core.scanner_engine as scanner_engine
+from core.scanner_engine import (
     get_all_network_interfaces,
     get_local_network_info,
     _get_linux_ioctl_interfaces,
@@ -31,7 +31,7 @@ from scanner_engine import (
     get_default_gateways,
     _is_valid_ipv4_netmask,
 )
-from interface_dialog import NetworkInterfaceDialog
+from ui.interface_dialog import NetworkInterfaceDialog
 from main import MainWindow
 
 

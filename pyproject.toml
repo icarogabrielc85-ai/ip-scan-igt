@@ -1,0 +1,23 @@
+[project]
+name = "ip-scan-igt"
+version = "2.12.5"
+description = "Ferramenta gráfica multiplataforma (Linux e Windows) de escaneamento, auditoria e diagnóstico de redes LAN."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "PyQt5>=5.15.9",
+    "psutil>=5.9.0",
+    "certifi>=2024.2.2",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6.3.0"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 120
+exclude = ["build", "dist", "Output"]

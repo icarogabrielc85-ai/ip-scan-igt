@@ -6,7 +6,10 @@ __pycache__/
 # PyInstaller / Packaging
 build/
 dist/
+Output/
 *.spec.bak
+*.wixobj
+*.wixpdb
 ipscan-l2-sniffer
 backups/
 *.tar.gz
@@ -27,8 +30,9 @@ ENV/
 .DS_Store
 Thumbs.db
 
-# Test scratch / logs
+# Test scratch / logs / cache
 *.log
+.pytest_cache/
 
 # Sensitive credentials & keys
 *.key

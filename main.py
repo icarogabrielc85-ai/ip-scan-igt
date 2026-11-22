@@ -2,17 +2,16 @@
 import concurrent.futures
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import csv
-import io
 import ipaddress
 import json
 import os
+import re
+import shlex
 import shutil
 import subprocess
 import sys
 import threading
 import time
-import urllib.request
-import zipfile
 from typing import Dict, List, Optional
 
 # Ensure package directory is in sys.path
@@ -66,9 +65,7 @@ except ImportError as e:
         sys.exit(1)
 
 
-def get_resource_path(filename: str) -> str:
-    base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
-    return os.path.join(base, filename)
+from core.config_paths import get_config_file, get_project_root, get_resource_path
 
 
 def open_smb(ip: str):
@@ -81,20 +78,38 @@ def open_smb(ip: str):
         QDesktopServices.openUrl(QUrl(f"smb://{ip}/"))
 
 
+def _is_valid_ping_target(ip: str) -> bool:
+    ip = (ip or "").strip()
+    if not ip or ip.startswith("-"):
+        return False
+    try:
+        ipaddress.ip_address(ip)
+        return True
+    except ValueError:
+        return bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,252}", ip))
+
+
 def open_terminal_ping(ip: str):
+    ip = (ip or "").strip()
+    if not _is_valid_ping_target(ip):
+        return
     if IS_WINDOWS:
-        subprocess.Popen(f'cmd.exe /c start "Ping {ip}" cmd.exe /k ping -t {ip}', shell=True)
+        subprocess.Popen(["cmd.exe", "/c", "start", f"Ping {ip}", "cmd.exe", "/k", "ping", "-t", ip])
     else:
+        ping_str = shlex.join(["ping", ip])
         terms = ["x-terminal-emulator", "konsole", "gnome-terminal", "xfce4-terminal", "xterm"]
         for t in terms:
             p = shutil.which(t)
             if p:
                 if "gnome-terminal" in t:
                     subprocess.Popen([p, "--", "ping", ip])
+                elif t in ("konsole", "xterm"):
+                    subprocess.Popen([p, "-e", "ping", ip])
                 else:
-                    subprocess.Popen([p, "-e", f"ping {ip}"])
+                    subprocess.Popen([p, "-e", ping_str])
                 return
-        subprocess.Popen(["xterm", "-e", f"ping {ip}"])
+        if shutil.which("xterm"):
+            subprocess.Popen(["xterm", "-e", "ping", ip])
 
 
 def open_rdp(ip: str) -> bool:
@@ -123,10 +138,10 @@ def open_rdp(ip: str) -> bool:
         return False
 
 
-from ssh_dialog import SshConnectDialog, open_terminal_ssh
-from video_config_dialog import VideoConfigDialog, get_video_config
+from ui.ssh_dialog import SshConnectDialog, open_terminal_ssh
+from ui.video_config_dialog import VideoConfigDialog
 
-from PyQt5.QtCore import QObject, QPoint, QProcess, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal, pyqtSlot
+from PyQt5.QtCore import QPoint, Qt, QThread, QTimer, QUrl, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QColor, QDesktopServices, QFont, QIcon, QPixmap
 from PyQt5.QtWidgets import (
     QAction,
@@ -144,7 +159,6 @@ from PyQt5.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMenu,
-    QMenuBar,
     QMessageBox,
     QProgressBar,
     QProgressDialog,
@@ -164,12 +178,10 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from i18n import SUPPORTED_LANGUAGES, get_current_language, set_current_language, tr
+from core.i18n import SUPPORTED_LANGUAGES, get_current_language, set_current_language, tr
 
-from oui_db import OUI_DB
-from scanner_engine import (
+from core.scanner_engine import (
     HostRecord,
-    ResourceItem,
     build_resources_for_host,
     classify_device,
     correlate_host_vulnerabilities,
@@ -178,18 +190,16 @@ from scanner_engine import (
     get_local_network_info,
     probe_ping,
     read_linux_arp_table,
-    robust_urlopen,
     save_device_alias,
     scan_single_ip,
     send_wake_on_lan,
 )
-from onvif_engine import discover_onvif_devices, probe_rtsp
-from nmap_engine import is_nmap_available, get_nmap_path
-from nmap_dialog import NmapDialog
-from interface_dialog import NetworkInterfaceDialog
-from ui_theme import DARK_STYLESHEET, LIGHT_STYLESHEET, LivePingOscilloscope
-from version import APP_RELEASE_DATE, APP_VERSION, VERSION_HISTORY, get_full_version, get_short_version
-from watchdog_engine import (
+from core.onvif_engine import discover_onvif_devices
+from ui.nmap_dialog import NmapDialog
+from ui.interface_dialog import NetworkInterfaceDialog
+from ui.ui_theme import DARK_STYLESHEET, LIGHT_STYLESHEET, LivePingOscilloscope
+from core.version import APP_RELEASE_DATE, VERSION_HISTORY, get_full_version, get_short_version
+from core.watchdog_engine import (
     WatchdogDialog,
     WatchdogEvent,
     WatchdogWorker,
@@ -198,13 +208,12 @@ from watchdog_engine import (
     save_watchdog_config,
     send_desktop_notification,
 )
-from topology_widget import NetworkTopologyWidget
-from network_guard_engine import NETWORK_GUARD, NetworkGuardDialog
-from snapshot_engine import SNAPSHOT_MANAGER, SnapshotDiffDialog
-from upnp_engine import discover_upnp_devices
-from traceroute_dialog import TracerouteDialog
-from manual_dialog import UserManualDialog, export_manual_to_pdf
-from config_paths import get_config_file
+from ui.topology_widget import NetworkTopologyWidget
+from core.network_guard_engine import NETWORK_GUARD, NetworkGuardDialog
+from core.snapshot_engine import SnapshotDiffDialog
+from core.upnp_engine import discover_upnp_devices
+from ui.traceroute_dialog import TracerouteDialog
+from ui.manual_dialog import UserManualDialog
 
 FAVORITES_FILE = get_config_file("favorites.json")
 
@@ -294,6 +303,7 @@ class LivePingWorker(QThread):
 
     def stop(self):
         self._is_running = False
+        self.set_target("")
 
     def run(self):
         while self._is_running:
@@ -301,7 +311,11 @@ class LivePingWorker(QThread):
             with self._lock:
                 ip = self.target_ip
             if ip and self._is_running:
-                alive, rtt, ttl, method = probe_ping(ip, timeout_ms=450)
+                alive, rtt, ttl, method = probe_ping(
+                    ip,
+                    timeout_ms=450,
+                    stop_check=lambda: not self._is_running,
+                )
                 if ip == self.target_ip and self._is_running:
                     self.sample_ready.emit(ip, rtt if alive else -1.0, ttl, method)
             for _ in range(10):
@@ -325,7 +339,11 @@ class PingSweepWorker(QThread):
         def ping_one(ip_addr):
             if not self._is_running:
                 return ip_addr, -1.0
-            alive, rtt, _, _ = probe_ping(ip_addr, timeout_ms=250)
+            alive, rtt, _, _ = probe_ping(
+                ip_addr,
+                timeout_ms=250,
+                stop_check=lambda: not self._is_running,
+            )
             return ip_addr, rtt if alive else -1.0
 
         results = []
@@ -348,24 +366,41 @@ class AppUpdateWorker(QThread):
         self.repo_dir = repo_dir
         self.action = action  # "check" or "apply"
         self.update_info = update_info or {}
+        self._is_running = True
+
+    def stop(self):
+        self._is_running = False
 
     def run(self):
         try:
+            if not self._is_running:
+                return
             if self.action == "check":
                 self.progress_status.emit("Consultando versões mais recentes no GitHub...")
-                from updater_engine import check_for_updates
+                from core.updater_engine import check_for_updates
                 info = check_for_updates(self.repo_dir)
-                self.check_completed.emit(info)
+                if self._is_running:
+                    self.check_completed.emit(info)
             elif self.action == "apply":
                 self.progress_status.emit("Iniciando download e aplicação da nova versão...")
-                from updater_engine import apply_update
+                from core.updater_engine import apply_update, should_restart_after_update
 
                 def _cb(pct, cur, total, msg):
-                    self.progress_status.emit(msg)
+                    if self._is_running:
+                        self.progress_status.emit(msg)
 
-                success, msg = apply_update(self.update_info, self.repo_dir, _cb)
-                self.apply_completed.emit(success, msg, success)
+                success, msg = apply_update(
+                    self.update_info,
+                    self.repo_dir,
+                    _cb,
+                    cancel_check=lambda: not self._is_running,
+                )
+                needs_restart = bool(success and should_restart_after_update(self.update_info))
+                if self._is_running:
+                    self.apply_completed.emit(success, msg, needs_restart)
         except Exception as e:
+            if not self._is_running:
+                return
             if self.action == "check":
                 self.check_completed.emit({"has_update": False, "error": str(e)})
             else:
@@ -1519,18 +1554,21 @@ class MainWindow(QMainWindow):
 
     def show_report_menu(self):
         menu = QMenu(self)
-        act_html = menu.addAction(f"📑  {tr('export_html')}")
-        act_html.triggered.connect(lambda: self.export_results("html"))
-        act_snap = menu.addAction(f"📸  {tr('menu_snapshots', 'Snapshots & Comparador de Mudanças (Diff)...')}")
-        act_snap.triggered.connect(self.open_snapshot_diff_dialog)
-        menu.addSeparator()
-        act_csv = menu.addAction(f"📊  {tr('export_csv')}")
-        act_csv.triggered.connect(lambda: self.export_results("csv"))
-        act_json = menu.addAction(f"🗄️  {tr('export_json')}")
-        act_json.triggered.connect(lambda: self.export_results("json"))
-        act_txt = menu.addAction(f"📝  {tr('export_txt')}")
-        act_txt.triggered.connect(lambda: self.export_results("txt"))
-        menu.exec_(self.btn_report.mapToGlobal(QPoint(0, self.btn_report.height() + 2)))
+        try:
+            act_html = menu.addAction(f"📑  {tr('export_html')}")
+            act_html.triggered.connect(lambda: self.export_results("html"))
+            act_snap = menu.addAction(f"📸  {tr('menu_snapshots', 'Snapshots & Comparador de Mudanças (Diff)...')}")
+            act_snap.triggered.connect(self.open_snapshot_diff_dialog)
+            menu.addSeparator()
+            act_csv = menu.addAction(f"📊  {tr('export_csv')}")
+            act_csv.triggered.connect(lambda: self.export_results("csv"))
+            act_json = menu.addAction(f"🗄️  {tr('export_json')}")
+            act_json.triggered.connect(lambda: self.export_results("json"))
+            act_txt = menu.addAction(f"📝  {tr('export_txt')}")
+            act_txt.triggered.connect(lambda: self.export_results("txt"))
+            menu.exec_(self.btn_report.mapToGlobal(QPoint(0, self.btn_report.height() + 2)))
+        finally:
+            menu.deleteLater()
 
     def on_tree_header_clicked(self, tree: QTreeWidget, col: int):
         order = tree.header().sortIndicatorOrder()
@@ -1613,31 +1651,33 @@ class MainWindow(QMainWindow):
             return
 
         menu = QMenu(self)
+        try:
+            hdr = menu.addAction("── Placas de Rede Disponíveis ──")
+            hdr.setEnabled(False)
 
-        hdr = menu.addAction("── Placas de Rede Disponíveis ──")
-        hdr.setEnabled(False)
+            current_name = self.local_info.get("name") or self.local_info.get("interface", "")
 
-        current_name = self.local_info.get("name") or self.local_info.get("interface", "")
+            for iface in interfaces:
+                is_active = iface["name"] == current_name
+                prefix_mark = "✔ " if is_active else "    "
+                speed_info = f" • {iface['speed']}" if iface.get("speed") else ""
+                default_tag = " [Padrão]" if iface.get("is_default") else ""
+                label = f"{prefix_mark}{iface['icon']} {iface['name']}{default_tag} ({iface['type']}): {iface['ip']}/{iface['cidr']}  [{iface['start_ip']} - {iface['end_ip']}]{speed_info}"
+                act = menu.addAction(label)
+                act.triggered.connect(lambda checked, info=iface: self.select_network_interface(info))
 
-        for iface in interfaces:
-            is_active = iface["name"] == current_name
-            prefix_mark = "✔ " if is_active else "    "
-            speed_info = f" • {iface['speed']}" if iface.get("speed") else ""
-            default_tag = " [Padrão]" if iface.get("is_default") else ""
-            label = f"{prefix_mark}{iface['icon']} {iface['name']}{default_tag} ({iface['type']}): {iface['ip']}/{iface['cidr']}  [{iface['start_ip']} - {iface['end_ip']}]{speed_info}"
-            act = menu.addAction(label)
-            act.triggered.connect(lambda checked, info=iface: self.select_network_interface(info))
+            menu.addSeparator()
+            act_refresh = menu.addAction("🔄  Recarregar Placas e Auto-detectar Rede")
+            act_refresh.triggered.connect(self.refresh_network_interfaces)
 
-        menu.addSeparator()
-        act_refresh = menu.addAction("🔄  Recarregar Placas e Auto-detectar Rede")
-        act_refresh.triggered.connect(self.refresh_network_interfaces)
+            act_dialog = menu.addAction("⚙️  Gerenciar e Ver Detalhes das Placas...")
+            act_dialog.triggered.connect(self.open_interface_dialog)
 
-        act_dialog = menu.addAction("⚙️  Gerenciar e Ver Detalhes das Placas...")
-        act_dialog.triggered.connect(self.open_interface_dialog)
-
-        # Popup menu right below the "IP" button
-        btn_pos = self.btn_subnet.mapToGlobal(QPoint(0, self.btn_subnet.height() + 2))
-        menu.exec_(btn_pos)
+            # Popup menu right below the "IP" button
+            btn_pos = self.btn_subnet.mapToGlobal(QPoint(0, self.btn_subnet.height() + 2))
+            menu.exec_(btn_pos)
+        finally:
+            menu.deleteLater()
 
     COMMON_MASKS = [
         (24, "255.255.255.0", "254 IPs"),
@@ -1811,8 +1851,11 @@ class MainWindow(QMainWindow):
     def open_interface_dialog(self):
         cur_name = self.local_info.get("name") or self.local_info.get("interface", "")
         dlg = NetworkInterfaceDialog(self, current_interface=cur_name)
-        dlg.interface_selected.connect(self.select_network_interface)
-        dlg.exec_()
+        try:
+            dlg.interface_selected.connect(self.select_network_interface)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def apply_class_c(self):
         """Fallback helper if called programmatically."""
@@ -1838,9 +1881,25 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+    def _cancel_update(self):
+        worker = getattr(self, "_update_worker", None)
+        if worker is not None:
+            try:
+                worker.disconnect()
+            except Exception:
+                pass
+            if hasattr(worker, "stop"):
+                worker.stop()
+        if hasattr(self, "_update_dialog") and self._update_dialog:
+            try:
+                self._update_dialog.close()
+            except Exception:
+                pass
+            self._update_dialog = None
+
     def check_and_apply_update(self):
-        repo_dir = os.path.dirname(os.path.abspath(__file__))
-        
+        repo_dir = get_project_root()
+
         self._update_dialog = QProgressDialog("Consultando versões mais recentes no GitHub...", "Cancelar", 0, 0, self)
         self._update_dialog.setWindowTitle("IP Scan IGT — Verificador de Atualização")
         self._update_dialog.setWindowModality(Qt.WindowModal)
@@ -1853,7 +1912,7 @@ class MainWindow(QMainWindow):
         self._update_worker = AppUpdateWorker(repo_dir, action="check")
         self._update_worker.progress_status.connect(self.on_update_status)
         self._update_worker.check_completed.connect(self.on_update_checked)
-        self._update_dialog.canceled.connect(self._update_worker.terminate)
+        self._update_dialog.canceled.connect(self._cancel_update)
         self._update_worker.start()
 
     def on_update_status(self, text: str):
@@ -1912,7 +1971,7 @@ class MainWindow(QMainWindow):
             return
 
         # Dispara o download e a aplicação em segundo plano
-        repo_dir = os.path.dirname(os.path.abspath(__file__))
+        repo_dir = get_project_root()
         self._update_dialog = QProgressDialog("Baixando atualização do GitHub...", "Cancelar", 0, 0, self)
         self._update_dialog.setWindowTitle("IP Scan IGT — Atualizando...")
         self._update_dialog.setWindowModality(Qt.WindowModal)
@@ -1925,7 +1984,7 @@ class MainWindow(QMainWindow):
         self._update_worker = AppUpdateWorker(repo_dir, action="apply", update_info=info)
         self._update_worker.progress_status.connect(self.on_update_status)
         self._update_worker.apply_completed.connect(self.on_update_completed)
-        self._update_dialog.canceled.connect(self._update_worker.terminate)
+        self._update_dialog.canceled.connect(self._cancel_update)
         self._update_worker.start()
 
     def on_update_completed(self, success: bool, message: str, needs_restart: bool):
@@ -1939,10 +1998,14 @@ class MainWindow(QMainWindow):
                 "Atualização Concluída",
                 f"{message}\n\nO aplicativo será reiniciado agora automaticamente."
             )
-            from updater_engine import restart_application
+            from core.updater_engine import restart_application
             restart_application()
         elif success:
             QMessageBox.information(self, "IP Scan IGT Atualizado", message)
+            info = getattr(getattr(self, "_update_worker", None), "update_info", {}) or {}
+            if info.get("_installer_launched") or info.get("_self_updating_bat"):
+                self._force_quit = True
+                QApplication.quit()
         else:
             QMessageBox.warning(self, "Aviso de Atualização", message)
 
@@ -2265,12 +2328,18 @@ class MainWindow(QMainWindow):
 
     def open_user_manual_dialog(self):
         dlg = UserManualDialog(self, is_dark=self.is_dark_mode)
-        dlg.showMaximized()
-        dlg.exec_()
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def download_user_manual_pdf(self):
         dlg = UserManualDialog(self, is_dark=self.is_dark_mode)
-        dlg.download_pdf_as()
+        try:
+            dlg.download_pdf_as()
+        finally:
+            dlg.deleteLater()
 
     def sort_tree_by_ip(self, target_tree: QTreeWidget):
         col = target_tree.sortColumn()
@@ -2441,7 +2510,7 @@ class MainWindow(QMainWindow):
         # If URL is generic (ends with :554/ or missing path), resolve exact tokenized URI from camera ONVIF
         if target_ip and (not real_url or real_url.endswith(":554/") or real_url.endswith(":554")):
             try:
-                from onvif_engine import get_onvif_stream_uri
+                from core.onvif_engine import get_onvif_stream_uri
                 resolved = get_onvif_stream_uri(target_ip)
                 if resolved:
                     real_url = resolved
@@ -2451,7 +2520,7 @@ class MainWindow(QMainWindow):
             except Exception:
                 pass
 
-        from onvif_engine import launch_video_player
+        from core.onvif_engine import launch_video_player
         title = f"Câmera IP {target_ip or ''} — IP Scan IGT".strip()
         launched = launch_video_player(real_url, title=title)
         if not launched:
@@ -2550,7 +2619,10 @@ class MainWindow(QMainWindow):
 
         a_term_ping = menu.addAction(tr("ctx_ping"))
 
-        action = menu.exec_(self.tree.viewport().mapToGlobal(pos))
+        try:
+            action = menu.exec_(self.tree.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
         if action == a_alias:
             self.edit_selected_device_alias(self.tree)
         elif action == a_add_fav:
@@ -2625,7 +2697,10 @@ class MainWindow(QMainWindow):
         a_term_ping = menu.addAction(tr("ctx_ping"))
         a_copy_ip = menu.addAction(tr("ctx_copy_ip"))
 
-        action = menu.exec_(self.fav_tree.viewport().mapToGlobal(pos))
+        try:
+            action = menu.exec_(self.fav_tree.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
         if action == a_alias:
             self.edit_selected_device_alias(self.fav_tree)
         elif action == a_remove:
@@ -2781,9 +2856,12 @@ class MainWindow(QMainWindow):
 
     def open_watchdog_dialog(self):
         dlg = WatchdogDialog(self, is_dark=self.is_dark_mode)
-        dlg.config_Updated.connect(self.on_watchdog_config_updated)
-        dlg.trigger_manual_check.connect(self.watchdog_worker.run_single_cycle)
-        dlg.exec_()
+        try:
+            dlg.config_Updated.connect(self.on_watchdog_config_updated)
+            dlg.trigger_manual_check.connect(self.watchdog_worker.run_single_cycle)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def on_watchdog_config_updated(self, new_cfg: dict):
         self.watchdog_cfg = dict(new_cfg)
@@ -2880,7 +2958,10 @@ class MainWindow(QMainWindow):
         a_ssh = menu.addAction(f"💻 {tr('ctx_ssh')}")
         a_rdp = menu.addAction(f"🖥️ {tr('ctx_rdp')}")
         a_ping = menu.addAction(tr("ctx_ping"))
-        action = menu.exec_(global_pos)
+        try:
+            action = menu.exec_(global_pos)
+        finally:
+            menu.deleteLater()
         if action == a_fav:
             self.add_record_to_favorites(rec)
         elif action == a_nmap:
@@ -2945,34 +3026,46 @@ class MainWindow(QMainWindow):
         rec = self.records.get(ip) or self.fav_records.get(ip)
         hostname = rec.hostname if rec else ""
         dlg = SshConnectDialog(self, ip=ip, hostname=hostname)
-        if dlg.exec_() == QDialog.Accepted:
-            ok = open_terminal_ssh(ip, user=dlg.user, password=dlg.password, port=dlg.port)
-            if ok:
-                user_prefix = f"{dlg.user}@" if dlg.user else ""
-                port_suffix = f":{dlg.port}" if dlg.port != 22 else ""
-                self.lbl_stats.setText(f"Iniciando sessão SSH para {user_prefix}{ip}{port_suffix}...")
-            else:
-                QMessageBox.warning(
-                    self,
-                    "Terminal Ausente",
-                    f"Não foi possível abrir o emulador de terminal para conectar em {ip}."
-                )
+        try:
+            if dlg.exec_() == QDialog.Accepted:
+                ok = open_terminal_ssh(ip, user=dlg.user, password=dlg.password, port=dlg.port)
+                if ok:
+                    user_prefix = f"{dlg.user}@" if dlg.user else ""
+                    port_suffix = f":{dlg.port}" if dlg.port != 22 else ""
+                    self.lbl_stats.setText(f"Iniciando sessão SSH para {user_prefix}{ip}{port_suffix}...")
+                else:
+                    QMessageBox.warning(
+                        self,
+                        "Terminal Ausente",
+                        f"Não foi possível abrir o emulador de terminal para conectar em {ip}."
+                    )
+        finally:
+            dlg.deleteLater()
 
     def open_camera_config_dialog(self):
         dlg = VideoConfigDialog(self)
-        dlg.exec_()
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def open_system_doctor_dialog(self):
-        from system_doctor_dialog import SystemDoctorDialog
+        from ui.system_doctor_dialog import SystemDoctorDialog
         dlg = SystemDoctorDialog(self, is_dark=self.is_dark_mode)
-        dlg.exec_()
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def open_internet_test_dialog(self):
-        from internet_test_dialog import InternetQualityDialog
+        from ui.internet_test_dialog import InternetQualityDialog
         gw = self.local_info.get("gateway", "")
         dlg = InternetQualityDialog(self, gateway_ip=gw, is_dark=self.is_dark_mode)
-        dlg.showMaximized()
-        dlg.exec_()
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def action_open_rdp(self):
         ip = self.get_selected_or_current_ip()
@@ -3033,8 +3126,11 @@ class MainWindow(QMainWindow):
 
     def open_nmap_dialog(self, target_ip: str = "", hostname: str = ""):
         dlg = NmapDialog(self, target=target_ip, hostname=hostname)
-        dlg.ports_applied.connect(self.on_nmap_ports_applied)
-        dlg.exec_()
+        try:
+            dlg.ports_applied.connect(self.on_nmap_ports_applied)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     @pyqtSlot(str, list, dict)
     def on_nmap_ports_applied(self, ip: str, open_ports: list, services: dict):
@@ -3065,8 +3161,11 @@ class MainWindow(QMainWindow):
     def open_network_guard_dialog(self):
         gw = self.local_info.get("gateway", "")
         dlg = NetworkGuardDialog(self, records=self.records, gateway_ip=gw, is_dark=self.is_dark_mode)
-        dlg.guard_updated.connect(self.on_guard_updated)
-        dlg.exec_()
+        try:
+            dlg.guard_updated.connect(self.on_guard_updated)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def on_guard_updated(self):
         for rec in self.records.values():
@@ -3083,7 +3182,10 @@ class MainWindow(QMainWindow):
             interface_str=iface_str,
             is_dark=self.is_dark_mode,
         )
-        dlg.exec_()
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def action_open_traceroute(self):
         target = self.get_selected_or_current_ip() or self.local_info.get("gateway", "") or self.txt_start_ip.text().strip()
@@ -3098,7 +3200,10 @@ class MainWindow(QMainWindow):
             gateway_ip=self.local_info.get("gateway", ""),
             is_dark=self.is_dark_mode,
         )
-        dlg.exec_()
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def action_open_lldp_dialog(self):
         target = self.get_selected_or_current_ip()
@@ -3106,36 +3211,42 @@ class MainWindow(QMainWindow):
             # Localiza switch gerenciável conhecido nos registros da rede
             for ip, rec in self.records.items():
                 txt = f"{rec.hostname} {rec.vendor} {rec.device_type} {rec.snmp_info}".lower()
-                if "switch" in txt or "en8851" in txt or "smart" in txt or ip == "192.168.111.195":
+                if "switch" in txt or "en8851" in txt or "smart" in txt:
                     target = ip
                     break
         if not target:
             gw = self.local_info.get("gateway", "")
-            if gw.startswith("192.168.111."):
-                target = "192.168.111.195"
-            else:
-                target = gw or "192.168.1.254"
+            target = gw or "192.168.1.254"
         self.open_lldp_switch_dialog(target_ip=target)
 
     def open_lldp_switch_dialog(self, target_ip: str = ""):
-        from lldp_dialog import LLDPSwitchDialog
+        from ui.lldp_dialog import LLDPSwitchDialog
         gw = target_ip or self.local_info.get("gateway", "") or "192.168.1.254"
         dlg = LLDPSwitchDialog(self, gateway_ip=gw, is_dark=self.is_dark_mode)
-        dlg.showMaximized()
-        dlg.exec_()
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def open_cable_diagnostic_dialog(self, initial_tab: str = "cable"):
-        from cable_diagnostic_dialog import CableDiagnosticDialog
-        iface = self.local_info.get("interface", "enp7s0")
+        from ui.cable_diagnostic_dialog import CableDiagnosticDialog
+        iface = self.local_info.get("interface", "")
         dlg = CableDiagnosticDialog(self, initial_iface=iface, is_dark=self.is_dark_mode, initial_tab=initial_tab)
-        dlg.showMaximized()
-        dlg.exec_()
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def open_wifi_diagnostic_dialog(self):
-        from cable_diagnostic_dialog import WifiDiagnosticDialog
+        from ui.wifi_diagnostic_dialog import WifiDiagnosticDialog
         dlg = WifiDiagnosticDialog(self, is_dark=self.is_dark_mode)
-        dlg.showMaximized()
-        dlg.exec_()
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def generate_executive_html_report(self, records: dict) -> str:
         rec_list = list(records.values())
@@ -3614,7 +3725,10 @@ class MainWindow(QMainWindow):
         btn_layout.addWidget(btn_close)
         vbox.addLayout(btn_layout)
 
-        dlg.exec_()
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def show_about_dialog(self):
         full_v = get_full_version()
@@ -3654,19 +3768,22 @@ class MainWindow(QMainWindow):
             return
 
         self.table_sweep_timer.stop()
-        if hasattr(self, "watchdog_worker") and self.watchdog_worker and self.watchdog_worker.isRunning():
-            self.watchdog_worker.stop()
-            self.watchdog_worker.wait(500)
         if hasattr(self, "tray_icon") and self.tray_icon:
             self.tray_icon.hide()
-        if hasattr(self, "_sweep_worker") and self._sweep_worker and self._sweep_worker.isRunning():
-            self._sweep_worker.stop()
-            self._sweep_worker.wait(500)
-        self.live_ping_worker.stop()
-        self.live_ping_worker.wait(500)
-        if self.scan_worker and self.scan_worker.isRunning():
-            self.scan_worker.stop()
-            self.scan_worker.wait(1000)
+
+        workers = [
+            getattr(self, "watchdog_worker", None),
+            getattr(self, "_sweep_worker", None),
+            getattr(self, "live_ping_worker", None),
+            getattr(self, "_update_worker", None),
+            getattr(self, "scan_worker", None),
+        ]
+        for w in workers:
+            if w is not None and w.isRunning() and hasattr(w, "stop"):
+                w.stop()
+        for w in workers:
+            if w is not None and w.isRunning():
+                w.wait(3500)
         event.accept()
 
 

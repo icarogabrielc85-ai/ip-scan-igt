@@ -13,6 +13,13 @@ RED="\033[1;31m"
 BOLD="\033[1m"
 RESET="\033[0m"
 
+NO_LAUNCH="${IPSCAN_NO_LAUNCH:-0}"
+for arg in "$@"; do
+    case "$arg" in
+        --no-launch) NO_LAUNCH=1 ;;
+    esac
+done
+
 echo -e "${CYAN}${BOLD}"
 echo "=============================================================================="
 echo "          🔍 IP SCAN IGT — INSTALADOR & VERIFICADOR DE APTIDÃO DO SISTEMA     "
@@ -51,30 +58,30 @@ run_sudo() {
 # 2. Instalar Pacotes de Sistema Ausentes
 echo -e "\n[*] ${BOLD}Etapa 1/4: Verificando ferramentas e dependências de sistema...${RESET}"
 
-SYS_PACKAGES_DEBIAN="python3 python3-pip python3-pyqt5 python3-psutil ffmpeg vlc nmap remmina openssh-client wakeonlan libgl1 libxcb-xinerama0"
-SYS_PACKAGES_FEDORA="python3 python3-pip python3-qt5 python3-psutil ffmpeg vlc nmap remmina openssh-clients"
-SYS_PACKAGES_ARCH="python python-pip python-pyqt5 python-psutil ffmpeg vlc nmap remmina openssh"
-
 case "$DISTRO" in
     ubuntu|debian|pop|linuxmint|kali|zorin)
-        echo -e "[*] Atualizando repositórios APT e instalando dependências essenciais..."
-        run_sudo apt-get update -y
-        run_sudo apt-get install -y --no-install-recommends \
-            git curl python3 python3-pip python3-venv \
-            ffmpeg vlc nmap remmina openssh-client \
-            libgl1 libegl1 libxcb-xinerama0 libxcb-cursor0 \
-            || true
+        if command -v gcc >/dev/null 2>&1 && command -v setcap >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && command -v nmap >/dev/null 2>&1; then
+            echo -e "    ${GREEN}✔${RESET} Ferramentas essenciais (gcc, setcap, python3, nmap) já estão instaladas."
+        else
+            echo -e "[*] Atualizando repositórios APT e instalando dependências essenciais..."
+            run_sudo apt-get update -y
+            run_sudo apt-get install -y --no-install-recommends \
+                git curl gcc libcap2-bin python3 python3-pip python3-venv \
+                ffmpeg vlc nmap remmina openssh-client \
+                libgl1 libegl1 libxcb-xinerama0 libxcb-cursor0 \
+                || true
+        fi
         ;;
     fedora|rhel|centos|rocky|alma)
         echo -e "[*] Instalando dependências via DNF..."
-        run_sudo dnf install -y python3 python3-pip ffmpeg vlc nmap remmina openssh-clients || true
+        run_sudo dnf install -y git curl gcc libcap python3 python3-pip ffmpeg vlc nmap remmina openssh-clients || true
         ;;
     arch|manjaro|endeavouros)
         echo -e "[*] Instalando dependências via Pacman..."
-        run_sudo pacman -Sy --noconfirm --needed python python-pip ffmpeg vlc nmap remmina openssh || true
+        run_sudo pacman -Sy --noconfirm --needed git curl gcc libcap python python-pip ffmpeg vlc nmap remmina openssh || true
         ;;
     *)
-        echo -e "${YELLOW}[!] Distribuição genérica detectada. Verifique se Python3 e Qt5 estão disponíveis.${RESET}"
+        echo -e "${YELLOW}[!] Distribuição genérica detectada. Verifique se Python3, Qt5, gcc e setcap estão disponíveis.${RESET}"
         ;;
 esac
 
@@ -125,14 +132,13 @@ echo -e "\n[*] ${BOLD}Etapa 3/4: Configurando atalho no menu de aplicativos e co
 mkdir -p "$HOME/.local/bin"
 mkdir -p "$HOME/.local/share/applications"
 
-# Se o binário compilado existir, prioriza o binário ELF com permissão L2 CAP_NET_RAW
+# Se o binário compilado existir, prioriza o binário ELF com symlink único (sem duplicação)
 if [ -f "$SCRIPT_DIR/dist/IPScanIGT" ]; then
     cp -f "$SCRIPT_DIR/dist/IPScanIGT" "$HOME/.local/bin/ip-scan-igt"
-    cp -f "$SCRIPT_DIR/dist/IPScanIGT" "$HOME/.local/bin/ipscan-igt"
-    chmod +x "$HOME/.local/bin/ip-scan-igt" "$HOME/.local/bin/ipscan-igt"
+    chmod +x "$HOME/.local/bin/ip-scan-igt"
+    ln -sf "$HOME/.local/bin/ip-scan-igt" "$HOME/.local/bin/ipscan-igt"
     LAUNCHER="$HOME/.local/bin/ip-scan-igt"
 else
-    # Script executável global no PATH como fallback
     LAUNCHER="$HOME/.local/bin/ipscan-igt"
     cat << EOF > "$LAUNCHER"
 #!/usr/bin/env bash
@@ -143,9 +149,9 @@ EOF
 fi
 
 # Compilação e configuração do auxiliar nativo de captura L2 (ipscan-l2-sniffer)
-if [ -f "$SCRIPT_DIR/l2_sniffer.c" ]; then
+if [ -f "$SCRIPT_DIR/native/l2_sniffer.c" ] && command -v gcc >/dev/null 2>&1; then
     echo -e "    [*] Compilando auxiliar nativo C de captura L2..."
-    gcc -O2 -Wall "$SCRIPT_DIR/l2_sniffer.c" -o "$HOME/.local/bin/ipscan-l2-sniffer" 2>/dev/null || true
+    gcc -O2 -Wall -Wextra "$SCRIPT_DIR/native/l2_sniffer.c" -o "$HOME/.local/bin/ipscan-l2-sniffer" 2>/dev/null || true
     chmod +x "$HOME/.local/bin/ipscan-l2-sniffer" 2>/dev/null || true
 fi
 
@@ -155,7 +161,7 @@ if command -v setcap >/dev/null 2>&1; then
         echo -e "    [*] Configurando permissão permanente CAP_NET_RAW no auxiliar nativo..."
         run_sudo setcap cap_net_raw,cap_net_admin+eip "$HOME/.local/bin/ipscan-l2-sniffer" || true
     fi
-    if [ -f "$HOME/.local/bin/ip-scan-igt" ]; then
+    if [ -f "$HOME/.local/bin/ip-scan-igt" ] && [ ! -L "$HOME/.local/bin/ip-scan-igt" ]; then
         run_sudo setcap cap_net_raw,cap_net_admin+eip "$HOME/.local/bin/ip-scan-igt" || true
     fi
 fi
@@ -169,7 +175,7 @@ Name=IP Scan IGT
 GenericName=Scanner de Rede Local
 Comment=Varredura, auditoria de portas, câmeras ONVIF e osciloscópio de ping
 Exec=$LAUNCHER
-Icon=$SCRIPT_DIR/icon.png
+Icon=$SCRIPT_DIR/assets/icon.png
 Terminal=false
 Type=Application
 Categories=Network;System;Utility;
@@ -182,7 +188,7 @@ echo -e "    ${GREEN}✔${RESET} Atalho de aplicativo criado no lançador do sis
 # 5. Execução do Diagnóstico Interno e Inicialização
 echo -e "\n[*] ${BOLD}Etapa 4/4: Validando aptidão completa do sistema...${RESET}"
 python3 -c "
-from system_doctor_dialog import check_system_readiness
+from ui.system_doctor_dialog import check_system_readiness
 d = check_system_readiness()
 print('    Status Geral:', d['badge_text'])
 for i in d['items']:
@@ -198,7 +204,9 @@ echo -e "  1. Pelo terminal digitando: ${CYAN}ipscan-igt${RESET}"
 echo -e "  2. Pelo menu de aplicativos do seu Linux: buscando por ${CYAN}IP Scan IGT${RESET}"
 echo -e "  3. Executando diretamente nesta pasta: ${CYAN}./executar_linux.sh${RESET}\n"
 
-if [ -e /dev/tty ]; then
+if [ "$NO_LAUNCH" -eq 1 ]; then
+    REPLY="n"
+elif [ -e /dev/tty ]; then
     read -p "Deseja iniciar o IP Scan IGT agora? [S/n]: " -n 1 -r < /dev/tty || REPLY="s"
     echo
 else

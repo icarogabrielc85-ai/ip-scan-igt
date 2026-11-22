@@ -54,9 +54,11 @@ if %ERRORLEVEL% neq 0 (
     echo [OK] PyQt5 e PyInstaller ja estao instalados e prontos!
 )
 
+for /f "delims=" %%v in ('python -c "from core.version import APP_VERSION; print(APP_VERSION)"') do set APP_VER=%%v
+
 echo.
-echo [*] Iniciando empacotamento do executavel IPScanIGT.exe...
-python -m PyInstaller --clean ipscan_windows.spec
+echo [*] Iniciando empacotamento do executavel IPScanIGT.exe (v%APP_VER%)...
+python -m PyInstaller --clean packaging\ipscan_windows.spec
 if %ERRORLEVEL% neq 0 (
     echo.
     echo ======================================================================
@@ -76,8 +78,8 @@ if exist "dist\IPScanIGT.exe" (
 
     if exist "C:\Program Files (x86)\Inno Setup 6\iscc.exe" (
         echo.
-        echo [*] Gerando instalador de configuracao IPScanIGT-Setup.exe...
-        "C:\Program Files (x86)\Inno Setup 6\iscc.exe" ipscan_windows.iss
+        echo [*] Gerando instalador de configuracao IPScanIGT-Setup-%APP_VER%.exe...
+        "C:\Program Files (x86)\Inno Setup 6\iscc.exe" /DMyAppVersion=%APP_VER% packaging\ipscan_windows.iss
     )
     echo.
     echo Abrindo a pasta dist...

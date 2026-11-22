@@ -14,12 +14,13 @@ from PyQt5.QtCore import QTimer
 # Adiciona o diretório raiz ao path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from wifi_diagnostic_engine import (
+from core.wifi_diagnostic_engine import (
     deduce_wifi_standard,
     measure_gateway_wifi_ping,
     LocalWifiDiagWorker,
 )
-from cable_diagnostic_dialog import WifiDiagnosticDialog, CableDiagnosticDialog
+from ui.cable_diagnostic_dialog import CableDiagnosticDialog
+from ui.wifi_diagnostic_dialog import WifiDiagnosticDialog
 
 
 app = QApplication.instance()

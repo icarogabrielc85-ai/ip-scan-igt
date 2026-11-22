@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 set -e
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$SCRIPT_DIR"
+
 echo "======================================================================"
 echo "          IP SCAN IGT - COMPILADOR AUTOMATICO PARA LINUX"
 echo "======================================================================"
@@ -12,12 +16,12 @@ else
     echo "[OK] Dependências já estão instaladas!"
 fi
 
-python3 -m PyInstaller --clean ipscan_linux.spec
+python3 -m PyInstaller --clean packaging/ipscan_linux.spec
 
 echo ""
 echo "[*] Gerando pacote Debian (.deb)..."
-chmod +x build_deb.sh
-./build_deb.sh
+chmod +x packaging/build_deb.sh
+./packaging/build_deb.sh
 
 echo ""
 echo "======================================================================"

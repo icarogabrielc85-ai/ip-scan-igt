@@ -30,16 +30,26 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Extrair versão do sistema
+        id: winver
+        shell: pwsh
+        run: |
+          $ver = python -c "from core.version import APP_VERSION; print(APP_VERSION)"
+          "version=$ver" >> $env:GITHUB_OUTPUT
+
       - name: Build Windows Standalone Executable (.exe)
         run: |
-          pyinstaller --clean ipscan_windows.spec
+          pyinstaller --clean packaging/ipscan_windows.spec
 
       - name: Build Windows Inno Setup Installer (.exe)
+        shell: pwsh
         run: |
           choco install innosetup -y
-          & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" ipscan_windows.iss
+          $ver = "${{ steps.winver.outputs.version }}"
+          & "C:\Program Files (x86)\Inno Setup 6\iscc.exe" "/DMyAppVersion=$ver" packaging\ipscan_windows.iss
 
       - name: Build Windows MSI Package (.msi)
+        shell: pwsh
         run: |
           $candle = Get-ChildItem -Path "C:\Program Files (x86)\WiX Toolset*\bin\candle.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $candle) {
@@ -48,11 +58,13 @@ jobs:
           }
           if ($candle) {
             $wixBin = $candle.DirectoryName
-            & "$wixBin\candle.exe" -arch x64 ipscan_windows.wxs -out dist\ipscan_windows.wixobj
+            $ver = "${{ steps.winver.outputs.version }}"
+            & "$wixBin\candle.exe" -arch x64 "-dAppVersion=$ver" packaging\ipscan_windows.wxs -out dist\ipscan_windows.wixobj
             & "$wixBin\light.exe" -ext WixUIExtension dist\ipscan_windows.wixobj -out dist\IPScanIGT.msi
           }
 
       - name: Stage Windows Output Files
+        shell: pwsh
         run: |
           if (Test-Path "Output\IPScanIGT-Setup-*.exe") {
             Copy-Item "Output\IPScanIGT-Setup-*.exe" -Destination "dist\"
@@ -79,7 +91,7 @@ jobs:
       - name: Install system libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y libgl1-mesa-glx libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 libxcb-shape0 dpkg-dev
+          sudo apt-get install -y gcc libcap2-bin libgl1-mesa-glx libegl1 libxkbcommon-x11-0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-xinerama0 libxcb-xfixes0 libxcb-shape0 dpkg-dev
 
       - name: Set up Python 3.11
         uses: actions/setup-python@v5
@@ -92,14 +104,20 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
+      - name: Run automated tests (offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          python3 tests/run_all.py
+
       - name: Build Linux Standalone Executable
         run: |
-          pyinstaller --clean ipscan_linux.spec
+          pyinstaller --clean packaging/ipscan_linux.spec
 
       - name: Build Debian Package (.deb)
         run: |
-          chmod +x build_deb.sh
-          ./build_deb.sh
+          chmod +x packaging/build_deb.sh
+          ./packaging/build_deb.sh
 
       - name: Upload Linux Artifacts (Binary & .deb)
         uses: actions/upload-artifact@v4
@@ -127,7 +145,7 @@ jobs:
       - name: Extrair versão do sistema
         id: ver
         run: |
-          APP_VER=$(python3 -c "from version import APP_VERSION; print(APP_VERSION)")
+          APP_VER=$(python3 -c "from core.version import APP_VERSION; print(APP_VERSION)")
           echo "version=$APP_VER" >> $GITHUB_OUTPUT
           echo "tag=v$APP_VER" >> $GITHUB_OUTPUT
 

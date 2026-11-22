@@ -20,7 +20,7 @@ app = QApplication.instance()
 if not app:
     app = QApplication(sys.argv)
 
-from internet_test_dialog import (
+from ui.internet_test_dialog import (
     calculate_qoe,
     SpeedometerWidget,
     SpeedTestWorker,

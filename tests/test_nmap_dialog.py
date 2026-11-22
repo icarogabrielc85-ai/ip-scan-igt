@@ -17,9 +17,9 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen"
 from PyQt5.QtWidgets import QApplication
 from PyQt5.QtCore import Qt
 
-import nmap_scripts_db as db
-from nmap_dialog import NmapDialog, get_nmap_dialog_palette
-from cve_engine import VulnerabilityMatch
+import core.nmap_scripts_db as db
+from ui.nmap_dialog import NmapDialog, get_nmap_dialog_palette
+from core.cve_engine import VulnerabilityMatch
 
 
 def test_nmap_scripts_db():

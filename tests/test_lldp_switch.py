@@ -14,8 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PyQt5.QtCore import Qt
 from PyQt5.QtWidgets import QApplication
 
-from lldp_dialog import LLDPSwitchDialog
-from lldp_engine import (
+from core.lldp_engine import (
     LLDPPortInfo,
     check_sniffer_binary_cap,
     estimate_total_ports,
@@ -26,7 +25,8 @@ from lldp_engine import (
     parse_cdp_packet,
     parse_lldp_frame,
 )
-from switch_visual_widget import SwitchFrontPanelWidget
+from ui.lldp_dialog import LLDPSwitchDialog
+from ui.switch_visual_widget import SwitchFrontPanelWidget
 
 
 def build_synthetic_lldp_frame(
@@ -184,11 +184,29 @@ def run_tests():
     # ---------------------------------------------------------
     print("\n[TEST 4] Validação de Candidatos e Permissões do Auxiliar L2...")
     candidates = get_l2_sniffer_candidates()
-    assert len(candidates) > 0, "Nenhum candidato a binário auxiliar ipscan-l2-sniffer encontrado"
     best_bin = find_l2_sniffer_binary()
-    assert best_bin is not None, "find_l2_sniffer_binary não retornou binário"
-    has_cap = check_sniffer_binary_cap(best_bin)
-    print(f" -> Melhor binário L2 selecionado: '{best_bin}' (CAP_NET_RAW: {has_cap}) OK.")
+    if candidates:
+        assert best_bin is not None, "find_l2_sniffer_binary não retornou binário"
+        has_cap = check_sniffer_binary_cap(best_bin)
+        print(f" -> Melhor binário L2 selecionado: '{best_bin}' (CAP_NET_RAW: {has_cap}) OK.")
+    else:
+        # Em ambientes limpos sem binário pré-instalado, valida resolução via PATH temporário
+        import stat
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmpdir:
+            fake_bin = os.path.join(tmpdir, "ipscan-l2-sniffer")
+            with open(fake_bin, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/sh\nexit 1\n")
+            os.chmod(fake_bin, os.stat(fake_bin).st_mode | stat.S_IXUSR)
+            orig_path = os.environ.get("PATH", "")
+            try:
+                os.environ["PATH"] = tmpdir + os.pathsep + orig_path
+                tmp_candidates = get_l2_sniffer_candidates()
+                assert os.path.realpath(fake_bin) in [os.path.realpath(c) for c in tmp_candidates]
+                assert find_l2_sniffer_binary() is not None
+                print(" -> Resolução portátil de candidatos L2 via PATH validada OK.")
+            finally:
+                os.environ["PATH"] = orig_path
 
     # ---------------------------------------------------------
     # TESTE 5: Presets de Demonstração (Cisco, Ubiquiti, MikroTik, Aruba, Airoha)

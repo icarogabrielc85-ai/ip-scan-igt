@@ -27,8 +27,8 @@ from PyQt5.QtWidgets import QApplication, QMessageBox, QFileDialog, QMenu, QDial
 from PyQt5.QtGui import QClipboard
 
 from main import MainWindow
-from scanner_engine import HostRecord, ResourceItem, build_resources_for_host, classify_device
-from version import get_full_version
+from core.scanner_engine import HostRecord, ResourceItem, build_resources_for_host, classify_device
+from core.version import get_full_version
 
 
 class StressTestRunner:
@@ -84,21 +84,24 @@ class StressTestRunner:
         QDesktopServices.openUrl = _mock_open_url
 
         # 4. Mock QDialog.exec_ for changelog / about / dialogs
-        QDialog.exec_ = lambda dlg: QDialog.Accepted
+        def _mock_dialog_exec(dlg):
+            dlg.close()
+            return QDialog.Accepted
+        QDialog.exec_ = _mock_dialog_exec
 
         # 5. Mock QMenu.exec_ so popups don't block
         QMenu.exec_ = lambda menu, *args: None
 
         # 6. Mock external OS system launchers in main
         import main
-        import ssh_dialog
-        import internet_test_dialog
+        import ui.ssh_dialog as ssh_dialog
+        import ui.internet_test_dialog as internet_test_dialog
         main.open_rdp = lambda ip: True
         main.open_terminal_ssh = lambda *args, **kwargs: True
         ssh_dialog.open_terminal_ssh = lambda *args, **kwargs: True
         main.open_smb = lambda ip: True
         main.send_wake_on_lan = lambda mac, broadcast_ip="255.255.255.255", port=9: True
-        internet_test_dialog.InternetQualityDialog.start_test = lambda self: None
+        internet_test_dialog.InternetQualityDialog.start_speed_test = lambda self: None
 
     def _mock_msgbox(self, parent, title, text, *args, **kwargs):
         self.intercepted_dialogs.append((title, text[:60] if text else ""))
@@ -457,6 +460,8 @@ class StressTestRunner:
         w.open_internet_test_dialog()
         self.total_actions += 7
 
+        QApplication.processEvents()
+
         # Medição de tempo e memória
         elapsed = time.perf_counter() - cycle_start
         rss_mb = self.proc.memory_info().rss / (1024 * 1024)
@@ -505,13 +510,13 @@ class StressTestRunner:
 
         # Cleanup temp directory and stop threads
         try:
-            if hasattr(self.window, "scan_worker") and self.window.scan_worker and self.window.scan_worker.isRunning():
-                self.window.scan_worker.stop()
-                self.window.scan_worker.wait(300)
-            if hasattr(self.window, "ping_worker") and self.window.ping_worker and self.window.ping_worker.isRunning():
-                self.window.ping_worker.stop()
-                self.window.ping_worker.wait(300)
-            self.window.close()
+            if hasattr(self.win, "scan_worker") and self.win.scan_worker and self.win.scan_worker.isRunning():
+                self.win.scan_worker.stop()
+                self.win.scan_worker.wait(300)
+            if hasattr(self.win, "live_ping_worker") and self.win.live_ping_worker and self.win.live_ping_worker.isRunning():
+                self.win.live_ping_worker.stop()
+                self.win.live_ping_worker.wait(300)
+            self.win.close()
         except Exception:
             pass
 
