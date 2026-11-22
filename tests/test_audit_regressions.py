@@ -473,6 +473,15 @@ class TestAuditRegressions(unittest.TestCase):
                 )
                 self.assertEqual(proc.returncode, 0, f"gcc falhou:\n{proc.stderr}")
 
+                tdr_probe = subprocess.run(
+                    [out_bin, "--cable-test", "lo"],
+                    capture_output=True,
+                    text=True,
+                    timeout=10,
+                )
+                self.assertNotIn("Linux headers lack", tdr_probe.stderr)
+                self.assertIn(tdr_probe.returncode, (1, 6))
+
     def test_static_ast_and_repo_hygiene(self):
         moved_modules = {
             "config_paths", "version", "i18n", "oui_db", "scanner_engine", "cve_engine",

@@ -56,7 +56,7 @@ static long elapsed_monotonic_sec(const struct timespec *start) {
     return sec;
 }
 
-#ifdef ETHTOOL_MSG_CABLE_TEST_ACT
+#if defined(_LINUX_ETHTOOL_NETLINK_H_) && defined(ETHTOOL_GENL_NAME) && defined(ETHTOOL_MCGRP_MONITOR_NAME)
 
 static int nl_append_attr(struct nlmsghdr *nlh, size_t maxlen, uint16_t type, const void *data, size_t len) {
     size_t total_len = NLMSG_ALIGN(nlh->nlmsg_len) + NLA_HDRLEN + NLA_ALIGN(len);
