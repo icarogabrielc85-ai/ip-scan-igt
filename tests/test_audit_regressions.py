@@ -534,6 +534,13 @@ class TestAuditRegressions(unittest.TestCase):
 
         self.assertEqual(hits, [], f"Caminhos pessoais hardcoded encontrados em: {hits}")
 
+        # Garante que setcap não é aplicado em binários onefile PyInstaller (causa erro PYI /proc/<ppid>/exe)
+        for rel_sh in ("instalar_linux.sh", os.path.join("packaging", "build_deb.sh")):
+            with open(os.path.join(PROJECT_ROOT, rel_sh), "r", encoding="utf-8") as f:
+                for lineno, line in enumerate(f, start=1):
+                    if "setcap" in line and "cap_net_raw" in line and ("IPScanIGT" in line or "ip-scan-igt" in line):
+                        self.fail(f"{rel_sh}:{lineno} aplica setcap ao binário PyInstaller: {line.strip()}")
+
     def test_tdr_no_fake_8m_and_hardware_parsers(self):
         # 1. Passivo não fabrica 8.0m mesmo em link 1000Mbps ativo
         with patch("core.cable_diagnostic_engine.platform.system", return_value="Linux"), \

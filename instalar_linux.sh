@@ -155,14 +155,17 @@ if [ -f "$SCRIPT_DIR/native/l2_sniffer.c" ] && command -v gcc >/dev/null 2>&1; t
     chmod +x "$HOME/.local/bin/ipscan-l2-sniffer" 2>/dev/null || true
 fi
 
-# Concede permissão definitiva de captura L2 (LLDP/CDP) sem precisar rodar como root
+# Concede permissão definitiva de captura L2 (LLDP/CDP) e TDR apenas no auxiliar nativo C
+# (não aplicar setcap no binário PyInstaller onefile para não bloquear /proc/<ppid>/exe)
 if command -v setcap >/dev/null 2>&1; then
     if [ -f "$HOME/.local/bin/ipscan-l2-sniffer" ]; then
         echo -e "    [*] Configurando permissão permanente CAP_NET_RAW no auxiliar nativo..."
         run_sudo setcap cap_net_raw,cap_net_admin+eip "$HOME/.local/bin/ipscan-l2-sniffer" || true
     fi
     if [ -f "$HOME/.local/bin/ip-scan-igt" ] && [ ! -L "$HOME/.local/bin/ip-scan-igt" ]; then
-        run_sudo setcap cap_net_raw,cap_net_admin+eip "$HOME/.local/bin/ip-scan-igt" || true
+        if command -v getcap >/dev/null 2>&1 && [ -n "$(getcap "$HOME/.local/bin/ip-scan-igt" 2>/dev/null)" ]; then
+            run_sudo setcap -r "$HOME/.local/bin/ip-scan-igt" 2>/dev/null || true
+        fi
     fi
 fi
 echo -e "    ${GREEN}✔${RESET} Comando de terminal criado: ${CYAN}ipscan-igt${RESET} / ${CYAN}ip-scan-igt${RESET}"

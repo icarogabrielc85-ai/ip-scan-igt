@@ -114,13 +114,14 @@ set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q /usr/share/applications || true
 fi
-# Concede permissão de captura bruta L2 (LLDP/CDP) no auxiliar nativo sem exigir root
+# Concede permissão de captura bruta L2 (LLDP/CDP) e TDR apenas no auxiliar nativo C
+# (nunca no executável PyInstaller onefile, pois setcap bloqueia leitura de /proc/<ppid>/exe)
 if command -v setcap >/dev/null 2>&1; then
     if [ -f "/opt/ipscan-igt/ipscan-l2-sniffer" ]; then
         setcap cap_net_raw,cap_net_admin+eip /opt/ipscan-igt/ipscan-l2-sniffer || true
     fi
     if [ -f "/opt/ipscan-igt/IPScanIGT" ]; then
-        setcap cap_net_raw,cap_net_admin+eip /opt/ipscan-igt/IPScanIGT || true
+        setcap -r /opt/ipscan-igt/IPScanIGT 2>/dev/null || true
     fi
 fi
 exit 0
