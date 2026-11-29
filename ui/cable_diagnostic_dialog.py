@@ -785,20 +785,29 @@ class CableDiagnosticDialog(QDialog):
         self.combo_iface.clear()
         try:
             ifaces = get_all_network_interfaces()
-            selected_idx = 0
+            explicit_idx = -1
+            fallback_idx = 0
+            has_fallback_ip = False
             idx = 0
             for iface in ifaces:
                 name = iface.get("name", "")
                 ip = iface.get("ip", "")
                 if iface.get("is_loopback", False):
                     continue
-                display = f"{name} ({ip})" if ip else name
+                if ip:
+                    display = f"{name} ({ip})"
+                else:
+                    link_txt = "UP" if iface.get("link_up") else "Sem Link"
+                    display = f"{name} ({iface.get('type', 'Sem IP')} • {link_txt})"
                 self.combo_iface.addItem(display, iface)
-                if name == self.initial_iface or (ip and not ip.startswith("127.")):
-                    selected_idx = idx
+                if self.initial_iface and name == self.initial_iface and explicit_idx == -1:
+                    explicit_idx = idx
+                elif not has_fallback_ip and ip and not ip.startswith("127."):
+                    fallback_idx = idx
+                    has_fallback_ip = True
                 idx += 1
             if self.combo_iface.count() > 0:
-                self.combo_iface.setCurrentIndex(selected_idx)
+                self.combo_iface.setCurrentIndex(explicit_idx if explicit_idx >= 0 else fallback_idx)
         except Exception:
             if self.initial_iface:
                 self.combo_iface.addItem(self.initial_iface, {"name": self.initial_iface, "ip": ""})

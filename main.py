@@ -481,6 +481,22 @@ class DeviceTreeWidgetItem(QTreeWidgetItem):
         return self.text(col).lower() < other.text(col).lower()
 
 
+class _RefreshableInterfaceCombo(QComboBox):
+    """ComboBox that refreshes available network interfaces right before opening its popup."""
+
+    def __init__(self, parent=None, on_before_popup=None):
+        super().__init__(parent)
+        self._on_before_popup = on_before_popup
+
+    def showPopup(self):
+        if callable(self._on_before_popup):
+            try:
+                self._on_before_popup()
+            except Exception:
+                pass
+        super().showPopup()
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -799,16 +815,33 @@ class MainWindow(QMainWindow):
         self.btn_start = QPushButton("▶  Verificar")
         self.btn_start.setObjectName("btnStart")
         self.btn_start.setMinimumHeight(34)
-        self.btn_start.setMinimumWidth(115)
+        self.btn_start.setMinimumWidth(112)
         self.btn_start.clicked.connect(self.toggle_scan)
         top_layout.addWidget(self.btn_start)
 
-        # "IP" button with network interface picker
-        self.btn_subnet = QPushButton("🖧 IP ▾")
+        # Direct network interface selector (Ethernet, USB, Wi-Fi, VPN)
+        self.lbl_iface = QLabel("Placa:")
+        self.lbl_iface.setStyleSheet("font-weight: 600; font-size: 12px;")
+        top_layout.addWidget(self.lbl_iface)
+
+        self.combo_iface = _RefreshableInterfaceCombo(
+            on_before_popup=self.populate_interface_combo
+        )
+        self.combo_iface.setObjectName("comboIface")
+        self.combo_iface.setFixedHeight(30)
+        self.combo_iface.setMinimumWidth(195)
+        self.combo_iface.setMaximumWidth(260)
+        self.combo_iface.setToolTip("Selecionar placa de rede ativa (Ethernet, USB, Wi-Fi, VPN)")
+        self.combo_iface.activated.connect(self.on_interface_combo_changed)
+        top_layout.addWidget(self.combo_iface)
+        self.populate_interface_combo()
+
+        # Compact "🖧 ▾" menu button for quick actions & full Interface Dialog
+        self.btn_subnet = QPushButton("🖧 ▾")
         self.btn_subnet.setObjectName("btnSubnet")
         self.btn_subnet.setMinimumHeight(34)
-        self.btn_subnet.setMinimumWidth(68)
-        self.btn_subnet.setToolTip("Preencher faixa IP e selecionar Placa de Rede")
+        self.btn_subnet.setMinimumWidth(46)
+        self.btn_subnet.setToolTip("Menu rápido de placas de rede, recarregar e gerenciar interfaces")
         self.btn_subnet.clicked.connect(self.show_interface_menu)
         top_layout.addWidget(self.btn_subnet)
 
@@ -819,7 +852,7 @@ class MainWindow(QMainWindow):
 
         self.txt_start_ip = QLineEdit(self.local_info.get("start_ip", "192.168.1.1"))
         self.txt_start_ip.setObjectName("txtStartIp")
-        self.txt_start_ip.setFixedWidth(148)
+        self.txt_start_ip.setFixedWidth(134)
         self.txt_start_ip.setFixedHeight(30)
         self.txt_start_ip.setAlignment(Qt.AlignCenter)
         self.txt_start_ip.setToolTip("Endereço IP inicial da faixa de varredura")
@@ -831,7 +864,7 @@ class MainWindow(QMainWindow):
 
         self.txt_end_ip = QLineEdit(self.local_info.get("end_ip", "192.168.1.254"))
         self.txt_end_ip.setObjectName("txtEndIp")
-        self.txt_end_ip.setFixedWidth(148)
+        self.txt_end_ip.setFixedWidth(134)
         self.txt_end_ip.setFixedHeight(30)
         self.txt_end_ip.setAlignment(Qt.AlignCenter)
         self.txt_end_ip.setToolTip("Endereço IP final da faixa de varredura")
@@ -842,7 +875,7 @@ class MainWindow(QMainWindow):
         top_layout.addWidget(self.lbl_mask)
 
         self.combo_mask = QComboBox()
-        self.combo_mask.setMinimumWidth(225)
+        self.combo_mask.setMinimumWidth(190)
         self.combo_mask.setFixedHeight(30)
         self.combo_mask.setToolTip("Máscara de sub-rede / Prefixo CIDR da rede")
         self.populate_mask_combo()
@@ -860,7 +893,7 @@ class MainWindow(QMainWindow):
         self.txt_search.setPlaceholderText("🔍 Filtrar...")
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setFixedHeight(30)
-        self.txt_search.setMinimumWidth(150)
+        self.txt_search.setMinimumWidth(120)
         self.txt_search.setToolTip("Filtrar dispositivos por nome, IP, MAC ou fabricante")
         self.txt_search.textChanged.connect(self.filter_current_tree)
         top_layout.addWidget(self.txt_search, 1)
@@ -1644,10 +1677,62 @@ class MainWindow(QMainWindow):
                     break
             item.setHidden(not match)
 
+    def _format_interface_combo_label(self, iface: dict) -> str:
+        icon = iface.get("icon", "🖧")
+        name = iface.get("name") or iface.get("interface", "")
+        ip = iface.get("ip", "")
+        if ip:
+            return f"{icon} {name} ({ip})"
+        link_txt = "UP" if iface.get("link_up") else "Sem Link"
+        return f"{icon} {name} (Sem IP • {link_txt})"
+
+    def populate_interface_combo(self, selected_name: Optional[str] = None):
+        if not hasattr(self, "combo_iface"):
+            return
+        interfaces = get_all_network_interfaces()
+        target_name = selected_name or self.local_info.get("name") or self.local_info.get("interface", "")
+
+        self.combo_iface.blockSignals(True)
+        self.combo_iface.clear()
+        selected_idx = -1
+
+        for idx, iface in enumerate(interfaces):
+            name = iface.get("name") or iface.get("interface", "")
+            self.combo_iface.addItem(self._format_interface_combo_label(iface), iface)
+            tip_parts = [
+                f"Placa: {name}",
+                f"Tipo: {iface.get('type', 'Rede')}",
+                f"IPv4: {iface.get('ip')}/{iface.get('cidr')}" if iface.get("ip") else f"IPv4: Sem IP ({'Link UP' if iface.get('link_up') else 'Sem Link'})",
+            ]
+            if iface.get("mac"):
+                tip_parts.append(f"MAC: {iface['mac']}")
+            if iface.get("vendor"):
+                tip_parts.append(f"Hardware: {iface['vendor']}")
+            self.combo_iface.setItemData(idx, "\n".join(tip_parts), Qt.ToolTipRole)
+            if name == target_name and selected_idx == -1:
+                selected_idx = idx
+
+        if selected_idx == -1 and target_name and isinstance(self.local_info, dict):
+            self.combo_iface.addItem(self._format_interface_combo_label(self.local_info), self.local_info)
+            selected_idx = self.combo_iface.count() - 1
+
+        if selected_idx >= 0:
+            self.combo_iface.setCurrentIndex(selected_idx)
+        elif self.combo_iface.count() > 0:
+            self.combo_iface.setCurrentIndex(0)
+        self.combo_iface.blockSignals(False)
+
+    def on_interface_combo_changed(self, index: int):
+        if not hasattr(self, "combo_iface") or index < 0:
+            return
+        iface = self.combo_iface.itemData(index)
+        if isinstance(iface, dict):
+            self.select_network_interface(iface)
+
     def show_interface_menu(self):
         interfaces = get_all_network_interfaces()
         if not interfaces:
-            QMessageBox.warning(self, "Aviso", "Nenhuma placa de rede ativa com endereço IPv4 foi encontrada.")
+            QMessageBox.warning(self, "Aviso", "Nenhuma placa de rede física ou lógica foi encontrada.")
             return
 
         menu = QMenu(self)
@@ -1662,7 +1747,12 @@ class MainWindow(QMainWindow):
                 prefix_mark = "✔ " if is_active else "    "
                 speed_info = f" • {iface['speed']}" if iface.get("speed") else ""
                 default_tag = " [Padrão]" if iface.get("is_default") else ""
-                label = f"{prefix_mark}{iface['icon']} {iface['name']}{default_tag} ({iface['type']}): {iface['ip']}/{iface['cidr']}  [{iface['start_ip']} - {iface['end_ip']}]{speed_info}"
+                if iface.get("ip"):
+                    net_desc = f"{iface['ip']}/{iface['cidr']}  [{iface['start_ip']} - {iface['end_ip']}]"
+                else:
+                    link_desc = "Link UP" if iface.get("link_up") else "Sem Link"
+                    net_desc = f"Sem IPv4 • {link_desc}"
+                label = f"{prefix_mark}{iface['icon']} {iface['name']}{default_tag} ({iface['type']}): {net_desc}{speed_info}"
                 act = menu.addAction(label)
                 act.triggered.connect(lambda checked, info=iface: self.select_network_interface(info))
 
@@ -1673,7 +1763,7 @@ class MainWindow(QMainWindow):
             act_dialog = menu.addAction("⚙️  Gerenciar e Ver Detalhes das Placas...")
             act_dialog.triggered.connect(self.open_interface_dialog)
 
-            # Popup menu right below the "IP" button
+            # Popup menu right below the interface button
             btn_pos = self.btn_subnet.mapToGlobal(QPoint(0, self.btn_subnet.height() + 2))
             menu.exec_(btn_pos)
         finally:
@@ -1814,38 +1904,67 @@ class MainWindow(QMainWindow):
         self.local_info = iface_info
         start_ip = iface_info.get("start_ip", "")
         end_ip = iface_info.get("end_ip", "")
-        cidr = iface_info.get("cidr", "24")
-        netmask = iface_info.get("netmask", "255.255.255.0")
-
-        self.txt_start_ip.blockSignals(True)
-        self.txt_end_ip.blockSignals(True)
-        if start_ip:
-            self.txt_start_ip.setText(start_ip)
-        if end_ip:
-            self.txt_end_ip.setText(end_ip)
-        self.txt_start_ip.blockSignals(False)
-        self.txt_end_ip.blockSignals(False)
-
-        self.set_mask_cidr(cidr)
-
-        iface_name = iface_info.get("name", "eth0")
+        cidr = iface_info.get("cidr", "")
+        netmask = iface_info.get("netmask", "")
+        iface_name = iface_info.get("name") or iface_info.get("interface", "eth0")
         ip_addr = iface_info.get("ip", "")
+
+        if ip_addr and start_ip and end_ip:
+            self.txt_start_ip.blockSignals(True)
+            self.txt_end_ip.blockSignals(True)
+            self.txt_start_ip.setText(start_ip)
+            self.txt_end_ip.setText(end_ip)
+            self.txt_start_ip.blockSignals(False)
+            self.txt_end_ip.blockSignals(False)
+            if cidr:
+                self.set_mask_cidr(cidr)
+
+        if hasattr(self, "combo_iface"):
+            self.combo_iface.blockSignals(True)
+            match_idx = -1
+            for i in range(self.combo_iface.count()):
+                item_data = self.combo_iface.itemData(i)
+                if isinstance(item_data, dict) and (item_data.get("name") == iface_name or item_data.get("interface") == iface_name):
+                    match_idx = i
+                    self.combo_iface.setItemText(i, self._format_interface_combo_label(iface_info))
+                    self.combo_iface.setItemData(i, iface_info)
+                    break
+            if match_idx == -1:
+                self.combo_iface.addItem(self._format_interface_combo_label(iface_info), iface_info)
+                match_idx = self.combo_iface.count() - 1
+            self.combo_iface.setCurrentIndex(match_idx)
+            self.combo_iface.blockSignals(False)
+
         if hasattr(self, "lbl_stats"):
-            self.lbl_stats.setText(f"Placa selecionada: {iface_info.get('icon', '🖧')} {iface_name} ({ip_addr}/{cidr} • {netmask}) • Faixa: {start_ip} - {end_ip}")
+            if ip_addr:
+                self.lbl_stats.setText(
+                    f"Placa selecionada: {iface_info.get('icon', '🖧')} {iface_name} "
+                    f"({ip_addr}/{cidr or '24'} • {netmask or '255.255.255.0'}) • Faixa: {start_ip} - {end_ip}"
+                )
+            else:
+                link_txt = "Link UP" if iface_info.get("link_up") else "Sem Link"
+                self.lbl_stats.setText(
+                    f"Placa selecionada: {iface_info.get('icon', '🖧')} {iface_name} "
+                    f"({iface_info.get('type', 'Rede')} • Sem IPv4 • {link_txt})"
+                )
         if hasattr(self, "topology_widget"):
             self.topology_widget.set_network_data(self.records, self.local_info)
 
     def refresh_network_interfaces(self):
         new_info = get_local_network_info()
+        self.populate_interface_combo(new_info.get("name"))
         self.select_network_interface(new_info)
+        ip_txt = new_info.get("ip") or "Sem IPv4"
+        mask_txt = f"{new_info.get('netmask')} (/{new_info.get('cidr')})" if new_info.get("netmask") else "--"
+        range_txt = f"{new_info.get('start_ip')} — {new_info.get('end_ip')}" if new_info.get("start_ip") else "Camada 2 / Diagnóstico"
         QMessageBox.information(
             self,
             "Rede Atualizada",
             f"Placa de rede e máscara atualizadas com sucesso:\n\n"
             f"• Interface: {new_info.get('name')} ({new_info.get('type')})\n"
-            f"• Endereço IPv4: {new_info.get('ip')}\n"
-            f"• Máscara de Sub-rede: {new_info.get('netmask')} (/{new_info.get('cidr')})\n"
-            f"• Faixa de IPs: {new_info.get('start_ip')} — {new_info.get('end_ip')}"
+            f"• Endereço IPv4: {ip_txt}\n"
+            f"• Máscara de Sub-rede: {mask_txt}\n"
+            f"• Faixa de IPs: {range_txt}"
         )
 
     def open_interface_dialog(self):
@@ -3222,7 +3341,8 @@ class MainWindow(QMainWindow):
     def open_lldp_switch_dialog(self, target_ip: str = ""):
         from ui.lldp_dialog import LLDPSwitchDialog
         gw = target_ip or self.local_info.get("gateway", "") or "192.168.1.254"
-        dlg = LLDPSwitchDialog(self, gateway_ip=gw, is_dark=self.is_dark_mode)
+        iface = self.local_info.get("name") or self.local_info.get("interface", "")
+        dlg = LLDPSwitchDialog(self, gateway_ip=gw, is_dark=self.is_dark_mode, initial_iface=iface)
         try:
             dlg.showMaximized()
             dlg.exec_()
@@ -3231,7 +3351,7 @@ class MainWindow(QMainWindow):
 
     def open_cable_diagnostic_dialog(self, initial_tab: str = "cable"):
         from ui.cable_diagnostic_dialog import CableDiagnosticDialog
-        iface = self.local_info.get("interface", "")
+        iface = self.local_info.get("name") or self.local_info.get("interface", "")
         dlg = CableDiagnosticDialog(self, initial_iface=iface, is_dark=self.is_dark_mode, initial_tab=initial_tab)
         try:
             dlg.showMaximized()

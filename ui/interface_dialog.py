@@ -168,10 +168,20 @@ class NetworkInterfaceDialog(QDialog):
             item_name.setFont(QFont("Noto Sans", 10, QFont.Bold))
 
             item_type = QTableWidgetItem(iface.get("type", "Rede"))
-            item_ip = QTableWidgetItem(iface.get("ip", ""))
-            item_cidr = QTableWidgetItem(f"/{iface.get('cidr', '24')} ({iface.get('netmask', '')})")
-            item_range = QTableWidgetItem(f"{iface.get('start_ip', '')}  —  {iface.get('end_ip', '')}  ({iface.get('total_hosts', 0)} IPs)")
-            item_range.setForeground(QColor("#0969da"))
+            ip_val = iface.get("ip", "")
+            if ip_val:
+                item_ip = QTableWidgetItem(ip_val)
+                item_cidr = QTableWidgetItem(f"/{iface.get('cidr', '24')} ({iface.get('netmask', '')})")
+                item_range = QTableWidgetItem(
+                    f"{iface.get('start_ip', '')}  —  {iface.get('end_ip', '')}  ({iface.get('total_hosts', 0)} IPs)"
+                )
+                item_range.setForeground(QColor("#0969da"))
+            else:
+                link_txt = "Link UP" if iface.get("link_up") else "Sem Link"
+                item_ip = QTableWidgetItem(f"Sem IPv4 ({link_txt})")
+                item_cidr = QTableWidgetItem("--")
+                item_range = QTableWidgetItem("Camada 2 / Diagnóstico (sem sub-rede IPv4)")
+                item_range.setForeground(QColor("#64748b"))
             item_mac = QTableWidgetItem(iface.get("mac", "N/D"))
             gw_text = iface.get("gateway", "")
             if iface.get("speed"):
@@ -194,10 +204,16 @@ class NetworkInterfaceDialog(QDialog):
             row = selected_rows[0].row()
             if 0 <= row < len(self.interfaces):
                 self.selected_info = self.interfaces[row]
-                self.lbl_selected_hint.setText(
-                    f"Selecionada: <b>{self.selected_info['name']}</b> ({self.selected_info['ip']}) "
-                    f"— Faixa: {self.selected_info['start_ip']} até {self.selected_info['end_ip']}"
-                )
+                if self.selected_info.get("ip"):
+                    self.lbl_selected_hint.setText(
+                        f"Selecionada: <b>{self.selected_info['name']}</b> ({self.selected_info['ip']}) "
+                        f"— Faixa: {self.selected_info['start_ip']} até {self.selected_info['end_ip']}"
+                    )
+                else:
+                    link_txt = "Link UP" if self.selected_info.get("link_up") else "Sem Link"
+                    self.lbl_selected_hint.setText(
+                        f"Selecionada: <b>{self.selected_info['name']}</b> ({self.selected_info.get('type', 'Rede')} • Sem IPv4 • {link_txt})"
+                    )
                 self.btn_select.setEnabled(True)
                 return
         self.btn_select.setEnabled(False)

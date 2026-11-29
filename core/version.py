@@ -9,8 +9,8 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.12.5"
-APP_RELEASE_DATE = "30/10/2026"
+APP_VERSION = "2.12.6"
+APP_RELEASE_DATE = "29/11/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -94,6 +94,18 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.12.6",
+        "date": "29/11/2026",
+        "title": "Seletor Direto de Placa de Rede na Tela Principal, Suporte a Interfaces USB sem IPv4 e TDR Real via Netlink",
+        "changes": [
+            "Seletor Direto de Placa de Rede na Barra Principal: novo combo 'Placa:' ao lado de Verificar com atualização automática via hot-plug (_RefreshableInterfaceCombo) permitindo trocar instantaneamente entre placas Ethernet, USB, Wi-Fi e VPN.",
+            "Enumeração de Interfaces Físicas e USB sem IPv4 no Linux: get_all_network_interfaces() passa a incluir adaptadores USB e placas Ethernet físicas mesmo quando estão sem endereço IPv4 atribuído, exibindo status do link (UP/Sem Link), MAC, velocidade e fabricante/produto USB via sysfs.",
+            "Detecção Precisa de Hardware USB vs PCIe: get_nic_hardware_info() lê manufacturer/product do dispositivo USB no sysfs em vez de exibir o controlador PCIe de lspci, e prioriza o slot PCIe exato via bus-info.",
+            "Propagação da Placa Selecionada nos Diagnósticos: os diálogos de Diagnóstico de Cabo (CableDiagnosticDialog), Porta de Switch (LLDPSwitchDialog) e Gerenciador de Interfaces (NetworkInterfaceDialog) exibem interfaces sem IPv4 e pré-selecionam a placa ativa na tela principal.",
+            "TDR Real via ethtool_netlink no Auxiliar Nativo e Empacotamento Seguro: implementação real de ETHTOOL_MSG_CABLE_TEST_ACT em native/l2_sniffer.c e remoção de setcap sobre o binário PyInstaller onefile no Linux.",
+        ],
+    },
     {
         "version": "v2.12.5",
         "date": "30/10/2026",

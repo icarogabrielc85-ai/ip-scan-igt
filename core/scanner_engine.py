@@ -658,11 +658,92 @@ def _get_linux_ioctl_interfaces(gw_map: Dict[str, str], primary_ip: str, hostnam
     return ifaces
 
 
-def get_all_network_interfaces() -> List[Dict[str, Any]]:
+def _read_sysfs_str(path: str) -> str:
+    """Reads a single-line sysfs attribute safely, returning empty string on error."""
+    try:
+        with open(path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read().strip()
+    except Exception:
+        return ""
+
+
+def _is_linux_usb_interface(name: str) -> bool:
+    """Detects whether a Linux network interface is backed by a USB device."""
+    dev_link = f"/sys/class/net/{name}/device"
+    try:
+        subsys_path = os.path.realpath(os.path.join(dev_link, "subsystem"))
+        if subsys_path.endswith("/usb"):
+            return True
+    except Exception:
+        pass
+    try:
+        dev_real = os.path.realpath(dev_link)
+        if "/usb" in dev_real:
+            return True
+    except Exception:
+        pass
+    return name.startswith(("enx", "usb"))
+
+
+def _classify_linux_interface(name: str) -> Tuple[str, str, bool, bool]:
+    """Classifies a Linux interface returning (type_label, icon, is_virtual, is_usb)."""
+    is_usb = _is_linux_usb_interface(name)
+    if os.path.exists(f"/sys/class/net/{name}/wireless") or name.startswith("wl"):
+        return ("Wi-Fi USB" if is_usb else "Wi-Fi (Sem Fio)"), "📶", False, is_usb
+    if name.startswith(("tun", "tap", "wg", "tailscale", "zt")):
+        return "VPN / Túnel", "🛡️", False, False
+    if name.startswith(("docker", "br", "veth", "virbr", "cni", "vboxnet", "vmnet")):
+        return "Bridge / Virtual", "🖥️", True, False
+    if is_usb:
+        return "Ethernet USB", "🔌", False, True
+    if name.startswith(("en", "eth", "em")):
+        return "Ethernet (Cabeada)", "🌐", False, False
+    return "Rede Local", "🔌", False, False
+
+
+def _read_linux_interface_link_meta(name: str) -> Tuple[bool, str, str, str]:
+    """Reads physical link status, MAC, speed, and USB hardware label from sysfs."""
+    base = f"/sys/class/net/{name}"
+    operstate = _read_sysfs_str(f"{base}/operstate").lower()
+    carrier = _read_sysfs_str(f"{base}/carrier")
+    link_up = (operstate == "up") or (carrier == "1")
+
+    mac = _read_sysfs_str(f"{base}/address").upper()
+
+    speed = ""
+    speed_raw = _read_sysfs_str(f"{base}/speed")
+    if speed_raw:
+        try:
+            s = int(speed_raw)
+            if s > 0:
+                speed = f"{s} Mbps"
+        except Exception:
+            pass
+
+    hw_label = ""
+    dev_link = f"{base}/device"
+    if os.path.exists(dev_link) and _is_linux_usb_interface(name):
+        try:
+            usb_iface_dir = os.path.realpath(dev_link)
+            usb_dev_dir = os.path.dirname(usb_iface_dir)
+            parts = []
+            for attr in ("manufacturer", "product"):
+                val = _read_sysfs_str(os.path.join(usb_dev_dir, attr))
+                if val and val not in parts:
+                    parts.append(val)
+            hw_label = " ".join(parts).strip()
+        except Exception:
+            pass
+
+    return link_up, mac, speed, hw_label
+
+
+def get_all_network_interfaces(include_unconfigured: bool = True) -> List[Dict[str, Any]]:
     """
-    Enumerate all active IPv4 network interfaces on Linux or Windows.
-    Returns detailed properties including interface name, IP, CIDR, netmask,
-    subnet range, MAC address, vendor, interface type, speed and gateway.
+    Enumerate network interfaces on Linux or Windows.
+    Includes active IPv4 interfaces and, on Linux when include_unconfigured=True,
+    physical/USB interfaces without an IPv4 address so users can select them
+    directly for hardware/cable/L2 diagnostics or manual subnet configuration.
     """
     if IS_WINDOWS:
         return _get_windows_network_interfaces()
@@ -708,52 +789,16 @@ def get_all_network_interfaces() -> List[Dict[str, Any]]:
             except Exception:
                 continue
 
-            mac = ""
-            mac_path = f"/sys/class/net/{name}/address"
-            if os.path.exists(mac_path):
-                try:
-                    with open(mac_path) as mf:
-                        mac = mf.read().strip().upper()
-                except Exception:
-                    pass
-
-            is_virtual = name.startswith(("docker", "br", "veth", "virbr", "cni", "vboxnet", "vmnet"))
-
-            # Interface classification & icon
-            if os.path.exists(f"/sys/class/net/{name}/wireless") or name.startswith("wl"):
-                itype = "Wi-Fi (Sem Fio)"
-                icon = "📶"
-            elif name.startswith(("tun", "tap", "wg", "tailscale", "zt")):
-                itype = "VPN / Túnel"
-                icon = "🛡️"
-            elif is_virtual:
-                itype = "Bridge / Virtual"
-                icon = "🖥️"
-            elif name.startswith(("en", "eth", "em")):
-                itype = "Ethernet (Cabeada)"
-                icon = "🌐"
-            else:
-                itype = "Rede Local"
-                icon = "🔌"
-
-            speed = ""
-            speed_path = f"/sys/class/net/{name}/speed"
-            if os.path.exists(speed_path):
-                try:
-                    with open(speed_path) as sf:
-                        s = int(sf.read().strip())
-                        if s > 0:
-                            speed = f"{s} Mbps"
-                except Exception:
-                    pass
+            itype, icon, is_virtual, is_usb = _classify_linux_interface(name)
+            link_up, mac, speed, hw_label = _read_linux_interface_link_meta(name)
 
             is_primary = ip_str == primary_ip
             is_default = is_primary or (name in gw_map and not is_virtual)
             gw = gw_map.get(name, "") or (gw_map.get("default", "") if is_default else "")
 
-            vendor = ""
-            if mac:
-                vendor = OUI_DB.lookup(mac)
+            vendor = OUI_DB.lookup(mac) if mac else ""
+            if not vendor and hw_label:
+                vendor = hw_label
 
             ifaces.append({
                 "name": name,
@@ -772,6 +817,10 @@ def get_all_network_interfaces() -> List[Dict[str, Any]]:
                 "speed": speed,
                 "gateway": gw,
                 "is_default": is_default,
+                "is_usb": is_usb,
+                "link_up": link_up,
+                "has_ipv4": True,
+                "hw_label": hw_label,
                 "_is_primary": is_primary,
                 "_is_virtual": is_virtual,
                 "hostname": hostname,
@@ -826,12 +875,59 @@ def get_all_network_interfaces() -> List[Dict[str, Any]]:
     if not ifaces:
         ifaces = _get_linux_ioctl_interfaces(gw_map, primary_ip, hostname)
 
-    # Sort primary outbound interface first, then default gateway interface, then physical before virtual
+    if include_unconfigured and os.path.exists("/sys/class/net"):
+        seen_names = {i.get("name") for i in ifaces}
+        try:
+            for name in sorted(os.listdir("/sys/class/net")):
+                if name == "lo" or name in seen_names:
+                    continue
+                if _read_sysfs_str(f"/sys/class/net/{name}/type") == "772":
+                    continue
+                if not os.path.exists(f"/sys/class/net/{name}/device"):
+                    continue
+                itype, icon, is_virtual, is_usb = _classify_linux_interface(name)
+                if is_virtual:
+                    continue
+                link_up, mac, speed, hw_label = _read_linux_interface_link_meta(name)
+                vendor = OUI_DB.lookup(mac) if mac else ""
+                if not vendor and hw_label:
+                    vendor = hw_label
+                ifaces.append({
+                    "name": name,
+                    "interface": name,
+                    "ip": "",
+                    "cidr": "",
+                    "netmask": "",
+                    "network": "",
+                    "start_ip": "",
+                    "end_ip": "",
+                    "total_hosts": 0,
+                    "mac": mac,
+                    "vendor": vendor,
+                    "type": itype,
+                    "icon": icon,
+                    "speed": speed,
+                    "gateway": "",
+                    "is_default": False,
+                    "is_usb": is_usb,
+                    "link_up": link_up,
+                    "has_ipv4": False,
+                    "hw_label": hw_label,
+                    "_is_primary": False,
+                    "_is_virtual": is_virtual,
+                    "hostname": hostname,
+                })
+        except Exception:
+            pass
+
+    # Sort IPv4-configured interfaces first, then primary outbound, default gateway, physical, link up, name
     ifaces.sort(
         key=lambda x: (
+            not bool(x.get("ip")),
             not x.get("_is_primary", False),
             not x.get("is_default", False),
             x.get("_is_virtual", False),
+            not x.get("link_up", False),
             x.get("name", ""),
         )
     )
@@ -844,8 +940,9 @@ def get_local_network_info(interface_name: Optional[str] = None) -> Dict[str, An
         for iface in all_ifaces:
             if iface["name"] == interface_name:
                 return iface
-    if all_ifaces:
-        return all_ifaces[0]
+    for iface in all_ifaces:
+        if iface.get("ip"):
+            return iface
 
     primary_ip = _get_primary_outbound_ip() or "192.168.1.100"
     try:

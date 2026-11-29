@@ -140,10 +140,98 @@ def run_tests():
     win.select_network_interface(synthetic_iface)
     assert win.txt_start_ip.text() == "192.168.2.1"
     assert win.txt_end_ip.text() == "192.168.2.254"
-    print(" -> Sincronização de campos de IP, CIDR e troca de interfaces na UI OK.")
+    assert hasattr(win, "combo_iface")
+    assert win.combo_iface.count() >= 1
+    assert win.combo_iface.currentData()["name"] == "wlan0"
 
-    # 6. NetworkInterfaceDialog modal test
-    print("\n[TEST 6] Janela de Seleção de Interfaces de Rede...")
+    # Selecionar interface USB sem IPv4 deve preservar os campos de faixa IP atuais
+    unconfigured_usb = {
+        "name": "enx9c7f6474c1aa",
+        "interface": "enx9c7f6474c1aa",
+        "ip": "",
+        "cidr": "",
+        "netmask": "",
+        "start_ip": "",
+        "end_ip": "",
+        "gateway": "",
+        "icon": "🔌",
+        "type": "Ethernet USB",
+        "link_up": True,
+        "has_ipv4": False,
+        "is_usb": True,
+    }
+    win.select_network_interface(unconfigured_usb)
+    assert win.local_info["name"] == "enx9c7f6474c1aa"
+    assert win.combo_iface.currentData()["name"] == "enx9c7f6474c1aa"
+    assert win.txt_start_ip.text() == "192.168.2.1"
+    assert win.txt_end_ip.text() == "192.168.2.254"
+    assert "Sem IPv4" in win.lbl_stats.text()
+    print(" -> Sincronização de campos de IP, CIDR, combo_iface e placa USB sem IP na UI OK.")
+
+    # 6. Mocked unconfigured USB NIC enumeration in Linux
+    print("\n[TEST 6] Enumeração de Placa USB Sem IPv4 no Linux (sysfs)...")
+    sample_ip_out = "2: eth0    inet 192.168.10.5/24 brd 192.168.10.255 scope global eth0\\ valid_lft forever\n"
+
+    def _fake_exists(path: str) -> bool:
+        if path in (
+            "/sys/class/net",
+            "/sys/class/net/eth0/device",
+            "/sys/class/net/enxusb01/device",
+            "/sys/class/net/veth123/device",
+        ):
+            return True
+        if path in (
+            "/sys/class/net/eth0/wireless",
+            "/sys/class/net/enxusb01/wireless",
+        ):
+            return False
+        return False
+
+    def _fake_realpath(path: str) -> str:
+        if "enxusb01" in path and path.endswith("subsystem"):
+            return "/sys/bus/usb"
+        if "enxusb01" in path:
+            return "/sys/devices/pci0000:00/usb1/1-1/1-1:1.0"
+        if "eth0" in path and path.endswith("subsystem"):
+            return "/sys/bus/pci"
+        return path
+
+    def _fake_read_sysfs(path: str) -> str:
+        mapping = {
+            "/sys/class/net/eth0/operstate": "up",
+            "/sys/class/net/eth0/carrier": "1",
+            "/sys/class/net/eth0/address": "00:11:22:33:44:55",
+            "/sys/class/net/eth0/speed": "1000",
+            "/sys/class/net/enxusb01/type": "1",
+            "/sys/class/net/enxusb01/operstate": "up",
+            "/sys/class/net/enxusb01/carrier": "1",
+            "/sys/class/net/enxusb01/address": "9c:7f:64:74:c1:aa",
+            "/sys/class/net/enxusb01/speed": "100",
+            "/sys/devices/pci0000:00/usb1/1-1/manufacturer": "wch.cn",
+            "/sys/devices/pci0000:00/usb1/1-1/product": "USB 10/100 LAN",
+        }
+        return mapping.get(path, "")
+
+    with mock.patch.object(scanner_engine, "IS_WINDOWS", False), \
+         mock.patch("subprocess.check_output", return_value=sample_ip_out), \
+         mock.patch.object(scanner_engine, "get_default_gateways", return_value={"eth0": "192.168.10.1", "default": "192.168.10.1"}), \
+         mock.patch.object(scanner_engine, "_get_primary_outbound_ip", return_value="192.168.10.5"), \
+         mock.patch("os.path.exists", side_effect=_fake_exists), \
+         mock.patch("os.listdir", return_value=["lo", "eth0", "enxusb01", "veth123"]), \
+         mock.patch("os.path.realpath", side_effect=_fake_realpath), \
+         mock.patch.object(scanner_engine, "_read_sysfs_str", side_effect=_fake_read_sysfs):
+        linux_ifaces = get_all_network_interfaces()
+        names = [i["name"] for i in linux_ifaces]
+        assert names == ["eth0", "enxusb01"], f"Esperado ['eth0', 'enxusb01'], obteve {names}"
+        assert linux_ifaces[0]["ip"] == "192.168.10.5"
+        assert linux_ifaces[1]["ip"] == ""
+        assert linux_ifaces[1]["is_usb"] is True
+        assert linux_ifaces[1]["type"] == "Ethernet USB"
+        assert linux_ifaces[1]["hw_label"] == "wch.cn USB 10/100 LAN"
+    print(" -> Enumeração e ordenação de placa USB sem IPv4 no Linux OK.")
+
+    # 7. NetworkInterfaceDialog modal test
+    print("\n[TEST 7] Janela de Seleção de Interfaces de Rede...")
     dlg = NetworkInterfaceDialog(win, is_dark=False)
     assert dlg.table.rowCount() >= 1
     dlg.close()

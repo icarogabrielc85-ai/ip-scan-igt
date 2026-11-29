@@ -91,6 +91,35 @@ def get_nic_hardware_info(interface_name: str) -> Dict[str, str]:
     except Exception:
         pass
 
+    dev_link = f"/sys/class/net/{interface_name}/device"
+    is_usb = info["bus_info"].startswith("usb-")
+    if not is_usb and os.path.exists(dev_link):
+        try:
+            subsys = os.path.realpath(os.path.join(dev_link, "subsystem"))
+            dev_real = os.path.realpath(dev_link)
+            is_usb = subsys.endswith("/usb") or ("/usb" in dev_real)
+        except Exception:
+            pass
+
+    if is_usb:
+        usb_model = ""
+        if os.path.exists(dev_link):
+            try:
+                usb_dev_dir = os.path.dirname(os.path.realpath(dev_link))
+                parts = []
+                for attr in ("manufacturer", "product"):
+                    attr_path = os.path.join(usb_dev_dir, attr)
+                    if os.path.exists(attr_path):
+                        with open(attr_path, "r", encoding="utf-8", errors="ignore") as f:
+                            val = f.read().strip()
+                        if val and val not in parts:
+                            parts.append(val)
+                usb_model = " ".join(parts).strip()
+            except Exception:
+                pass
+        info["model"] = usb_model or "Adaptador Ethernet USB"
+        return info
+
     try:
         lspci_out = subprocess.check_output(
             ["lspci"],
@@ -98,12 +127,22 @@ def get_nic_hardware_info(interface_name: str) -> Dict[str, str]:
             stderr=subprocess.DEVNULL,
             timeout=1.5,
         )
+        pci_slot = info["bus_info"].strip()
+        short_slot = pci_slot.split(":", 1)[1] if pci_slot.count(":") >= 2 else pci_slot
+        fallback_model = ""
         for line in lspci_out.splitlines():
-            if "Ethernet controller" in line or "Network controller" in line:
+            if short_slot and (line.startswith(short_slot + " ") or line.startswith(pci_slot + " ")):
                 parts = line.split(": ")
                 if len(parts) >= 2:
                     info["model"] = parts[-1].strip()
+                    fallback_model = ""
                     break
+            if not fallback_model and ("Ethernet controller" in line or "Network controller" in line):
+                parts = line.split(": ")
+                if len(parts) >= 2:
+                    fallback_model = parts[-1].strip()
+        if fallback_model:
+            info["model"] = fallback_model
     except Exception:
         pass
 

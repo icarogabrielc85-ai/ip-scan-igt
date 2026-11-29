@@ -1,12 +1,12 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.12.5 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.12.6 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.5_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.6_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
-**Data da Última Atualização:** 30/10/2026  
+**Data da Última Atualização:** 29/11/2026  
 
 ---
 
@@ -59,8 +59,8 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.12.5)"]
-        TB1["Tier 1 Header: Brand, Scan ▶, Seletor IP ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
+        MW["MainWindow (IP Scan IGT v2.12.6)"]
+        TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
         TREE["QTreeWidget com DeviceTreeWidgetItem (Ordenação Numérica IP / Ping, Badges CVE & SNMP)"]
@@ -362,6 +362,16 @@ flowchart TD
 - **Automação CI/CD Windows (Inno Setup & WiX Toolset):**
   - Declaração estrita de versão `2.12.5` e saneamento das variáveis nos scripts `ipscan_windows.iss` e `ipscan_windows.wxs`, garantindo geração 100% automatizada e limpa de instaladores `.exe` e `.msi` no GitHub Actions.
 
+### 4.20. Seletor Direto de Placas de Rede na Tela Principal, Suporte a Interfaces USB sem IPv4 e TDR Real via ethtool_netlink (v2.12.6)
+- **Seletor Direto de Placa de Rede na Barra Principal (`MainWindow.combo_iface`):**
+  - Adicionado combo `Placa:` (`_RefreshableInterfaceCombo`) na barra superior com recarregamento automático ao abrir o menu suspenso para detecção instantânea de adaptadores USB plugados em tempo real.
+  - Sincronização bidirecional entre `combo_iface`, menu rápido `🖧 ▾`, `NetworkInterfaceDialog`, `CableDiagnosticDialog` e `LLDPSwitchDialog`.
+- **Enumeração de Interfaces Físicas/USB sem IPv4 e Identificação Precisa de Hardware:**
+  - `get_all_network_interfaces()` em `core/scanner_engine.py` inclui interfaces físicas/USB do `/sys/class/net` mesmo sem endereço IPv4 atribuído, exibindo status do enlace (`UP`/`Sem Link`), MAC, velocidade e rótulo USB (`manufacturer`/`product`).
+  - `get_nic_hardware_info()` em `core/cable_diagnostic_engine.py` distingue adaptadores USB de placas PCIe (lendo dados do dispositivo USB via sysfs e priorizando o slot exato de `bus-info` no `lspci`).
+- **TDR Real via `ethtool_netlink` e Empacotamento Seguro:**
+  - Ativação real de `ETHTOOL_MSG_CABLE_TEST_ACT` em `native/l2_sniffer.c` e preservação da integridade de execução do binário PyInstaller onefile evitando `setcap` no executável principal.
+
 ---
 
 ## 5. UI/UX Design System e Regras de Interface
@@ -416,4 +426,4 @@ flowchart TD
 - **`Ctrl + Q`**: Sair do Aplicativo
 
 ---
-*Blueprint oficial v2.12.5 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+*Blueprint oficial v2.12.6 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
