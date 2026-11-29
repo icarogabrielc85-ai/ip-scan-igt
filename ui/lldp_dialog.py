@@ -52,6 +52,12 @@ class LLDPSwitchDialog(QDialog):
         self.snmp_worker: Optional[SNMPSwitchWorker] = None
         self.cable_worker: Optional[CableDiagWorker] = None
         self.selected_port_num: int = 0
+        self._is_closed = False
+
+        from PyQt5.QtCore import QTimer
+        self._auto_snmp_timer = QTimer(self)
+        self._auto_snmp_timer.setSingleShot(True)
+        self._auto_snmp_timer.timeout.connect(self.run_snmp_audit)
 
         self.setWindowTitle(tr("lldp_window_title", "🔌 Identificador de Porta do Switch (LLDP / CDP / SNMP) — IP Scan IGT"))
         self.setMinimumSize(1050, 720)
@@ -65,8 +71,7 @@ class LLDPSwitchDialog(QDialog):
 
         # Inicia automaticamente a consulta real ao switch caso o IP esteja configurado
         if self.gateway_ip:
-            from PyQt5.QtCore import QTimer
-            QTimer.singleShot(200, self.run_snmp_audit)
+            self._auto_snmp_timer.start(200)
 
     def _apply_styling(self):
         bg = "#0b0f17" if self.is_dark else "#f3f4f6"
@@ -640,6 +645,8 @@ class LLDPSwitchDialog(QDialog):
 
     def run_snmp_audit(self):
         """Inicia a consulta ativa via SNMP / Web ao IP do switch."""
+        if getattr(self, "_is_closed", False):
+            return
         sw_ip = self.edit_switch_ip.text().strip()
         sw_user = self.edit_sw_user.text().strip() if hasattr(self, "edit_sw_user") else "admin"
         sw_pwd = self.edit_sw_pwd.text().strip() if hasattr(self, "edit_sw_pwd") else "admin"
@@ -898,6 +905,9 @@ Data/Hora: {info.capture_time or 'N/A'}
             QMessageBox.warning(self, "Erro", "Falha ao salvar a imagem do switch.")
 
     def _cleanup_workers(self):
+        self._is_closed = True
+        if hasattr(self, "_auto_snmp_timer"):
+            self._auto_snmp_timer.stop()
         for attr in ("sniffer_worker", "snmp_worker", "cable_worker"):
             worker = getattr(self, attr, None)
             if worker is not None:
@@ -908,7 +918,7 @@ Data/Hora: {info.capture_time or 'N/A'}
                 if worker.isRunning():
                     if hasattr(worker, "stop"):
                         worker.stop()
-                    worker.wait(1000)
+                    worker.wait(1500)
                 setattr(self, attr, None)
 
     def reject(self):

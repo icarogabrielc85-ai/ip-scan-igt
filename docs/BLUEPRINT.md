@@ -1,10 +1,10 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.12.6 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.12.7 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.6_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.7_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
 **Data da Última Atualização:** 29/11/2026  
 
@@ -59,7 +59,7 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.12.6)"]
+        MW["MainWindow (IP Scan IGT v2.12.7)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
@@ -372,6 +372,13 @@ flowchart TD
 - **TDR Real via `ethtool_netlink` e Empacotamento Seguro:**
   - Ativação real de `ETHTOOL_MSG_CABLE_TEST_ACT` em `native/l2_sniffer.c` e preservação da integridade de execução do binário PyInstaller onefile evitando `setcap` no executável principal.
 
+### 4.21. Suíte Completa Wi-Fi & Analisador Gráfico de Canais 2.4 / 5 / 6 GHz (v2.12.7)
+- **Analisador Gráfico de Espectro RF ([`ui/wifi_spectrum_widget.py`](../ui/wifi_spectrum_widget.py)):**
+  - `WifiSpectrumWidget` em PyQt5 `QPainter` exibindo canais 2.4 GHz (destaque 1/6/11), 5 GHz (UNII-1/DFS/UNII-3) e 6 GHz (PSC), curvas proporcionais a `20/40/80/160/320 MHz`, marcador de melhor canal, hover interativo e exportação PNG.
+  - `WifiTimeSeriesWidget` para acompanhamento em tempo real de RSSI (dBm) e Ping ao Gateway (ms).
+- **Motor Avançado de Auditoria e Saúde Wi-Fi ([`core/wifi_diagnostic_engine.py`](../core/wifi_diagnostic_engine.py)):**
+  - Ranking inteligente de canais (`analyze_channel_recommendations`), auditoria de segurança/Evil Twin/Roaming (`audit_wifi_security`), Score 0–100 + QoE (`compute_wifi_health_score`), teste comparativo Gateway vs Internet (`run_wifi_stability_test`) e coleta não bloqueante via `nmcli`/sysfs/`nl80211` para adaptadores USB Wi-Fi 6E/7 (`rtw89`).
+
 ---
 
 ## 5. UI/UX Design System e Regras de Interface
@@ -426,4 +433,4 @@ flowchart TD
 - **`Ctrl + Q`**: Sair do Aplicativo
 
 ---
-*Blueprint oficial v2.12.6 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+*Blueprint oficial v2.12.7 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

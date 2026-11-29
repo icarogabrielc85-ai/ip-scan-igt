@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.12.6"
+APP_VERSION = "2.12.7"
 APP_RELEASE_DATE = "29/11/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,17 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.12.7",
+        "date": "29/11/2026",
+        "title": "Suíte Completa Wi-Fi, Analisador Gráfico de Canais (2.4 / 5 / 6 GHz) & Otimização para Adaptadores Wi-Fi 6E/7 USB",
+        "changes": [
+            "Analisador Gráfico de Espectro RF (2.4 GHz, 5 GHz e 6 GHz): novo WifiSpectrumWidget em PyQt5 puro (QPainter) com curvas proporcionais à largura de banda (20/40/80/160/320 MHz), zonas DFS em 5 GHz, canais PSC em 6 GHz, destaque de canais não sobrepostos (1/6/11), marcador de melhor canal, tooltip detalhado e exportação PNG.",
+            "Recomendação Inteligente de Canais & Auditoria de Segurança/Roaming: ranking 0–100 considerando interferência co-canal e adjacente, detecção de redes Abertas/WEP/WPA1, SNR baixo, possível Evil Twin (mismatch de segurança) e agrupamento Multi-BSSID para Roaming/Mesh.",
+            "Monitor Ao Vivo & Estabilidade RF vs Internet: gráfico contínuo de RSSI (dBm) e Ping ao Gateway (WifiTimeSeriesWidget), teste comparativo Gateway vs 1.1.1.1 (WifiStabilityWorker), Score de Saúde Wi-Fi (0–100) e avaliação prática QoE (VoIP, 4K, Jogos, Trabalho).",
+            "Otimização Sem Bloqueios para Placas Wi-Fi USB 6E/7 (rtw89 / nl80211): leitura de bandas via NetworkManager D-Bus (nmcli), driver via sysfs e piso de ruído via iw survey dump sem travar em WEXT/wiphy_lock durante varreduras de hardware real.",
+        ],
+    },
     {
         "version": "v2.12.6",
         "date": "29/11/2026",

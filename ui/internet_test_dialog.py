@@ -624,7 +624,7 @@ def ping_target_stats(ip: str, count: int = 3, timeout_sec: int = 1) -> Tuple[Op
         return None, None, None, 100
 
 
-def get_public_ip_info() -> Dict[str, str]:
+def get_public_ip_info(cancel_check=None) -> Dict[str, str]:
     """Fetches public WAN IP from external IP service."""
     services = [
         "https://api.ipify.org?format=json",
@@ -632,6 +632,8 @@ def get_public_ip_info() -> Dict[str, str]:
         "https://icanhazip.com",
     ]
     for url in services:
+        if cancel_check and cancel_check():
+            break
         try:
             req = urllib.request.Request(url, headers={"User-Agent": f"IPScanIGT/{APP_VERSION}"})
             with robust_urlopen(req, timeout=1.8) as resp:
@@ -691,7 +693,7 @@ class InternetTestWorker(QThread):
 
     def run(self):
         # 1. Fetch public IP info
-        pub_info = get_public_ip_info()
+        pub_info = get_public_ip_info(cancel_check=lambda: self._is_cancelled)
         if self._is_cancelled:
             return
 
@@ -2679,7 +2681,10 @@ class InternetQualityDialog(QDialog):
                 if w.isRunning():
                     if hasattr(w, "cancel"):
                         w.cancel()
-                    w.wait(1500)
+                    w.wait(3000)
+                if w.isRunning():
+                    w.terminate()
+                    w.wait(1000)
                 setattr(self, attr, None)
 
     def accept(self):

@@ -278,6 +278,15 @@ class CableDiagnosticDialog(QDialog):
         self.wifi_worker: Optional[LocalWifiDiagWorker] = None
         self.current_cable_result: Optional[CableDiagResult] = None
         self.current_wifi_result: Optional[WifiDiagResult] = None
+        self._is_closed = False
+
+        self._auto_cable_timer = QTimer(self)
+        self._auto_cable_timer.setSingleShot(True)
+        self._auto_cable_timer.timeout.connect(self.run_cable_measurement)
+
+        self._auto_wifi_timer = QTimer(self)
+        self._auto_wifi_timer.setSingleShot(True)
+        self._auto_wifi_timer.timeout.connect(self.run_wifi_measurement)
 
         self.palette = get_theme_palette(self.is_dark)
         self.setWindowTitle("⚡ Diagnóstico e Medição de Cabo de Rede (Ethernet) — IP Scan IGT")
@@ -305,7 +314,7 @@ class CableDiagnosticDialog(QDialog):
         if initial_tab == "wifi":
             self.switch_to_wifi()
         else:
-            QTimer.singleShot(250, self.run_cable_measurement)
+            self._auto_cable_timer.start(250)
 
     def _init_ui(self):
         root_layout = QVBoxLayout(self)
@@ -778,8 +787,8 @@ class CableDiagnosticDialog(QDialog):
         self.current_tab = "wifi"
         self.stack.setCurrentIndex(1)
         self.lbl_global_status.setText("● Visualizando diagnóstico de sinal e auditoria Wi-Fi.")
-        if not self.current_wifi_result:
-            QTimer.singleShot(150, self.run_wifi_measurement)
+        if not self.current_wifi_result and not getattr(self, "_is_closed", False):
+            self._auto_wifi_timer.start(150)
 
     def _load_interfaces(self):
         self.combo_iface.clear()
@@ -835,6 +844,8 @@ class CableDiagnosticDialog(QDialog):
         self.run_cable_measurement(run_hardware_tdr=True)
 
     def run_cable_measurement(self, run_hardware_tdr: bool = False):
+        if getattr(self, "_is_closed", False):
+            return
         if self.cable_worker and self.cable_worker.isRunning():
             return
         iface_name = self._get_current_cable_iface_name()
@@ -965,6 +976,8 @@ class CableDiagnosticDialog(QDialog):
 
     def run_wifi_measurement(self):
         """Preservado para compatibilidade de testes."""
+        if getattr(self, "_is_closed", False):
+            return
         if self.wifi_worker and self.wifi_worker.isRunning():
             return
         self.wifi_worker = LocalWifiDiagWorker(interface_name="", force_demo=False)
@@ -1000,6 +1013,11 @@ class CableDiagnosticDialog(QDialog):
 
     def _cleanup_workers(self):
         """Encerra com segurança os workers assíncronos de cabo e Wi-Fi."""
+        self._is_closed = True
+        if hasattr(self, "_auto_cable_timer"):
+            self._auto_cable_timer.stop()
+        if hasattr(self, "_auto_wifi_timer"):
+            self._auto_wifi_timer.stop()
         for worker_attr in ["cable_worker", "wifi_worker"]:
             worker = getattr(self, worker_attr, None)
             if worker is not None:

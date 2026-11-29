@@ -86,6 +86,7 @@ a = Analysis(
         'ui.lldp_dialog',
         'ui.cable_diagnostic_dialog',
         'ui.wifi_diagnostic_dialog',
+        'ui.wifi_spectrum_widget',
         'ui.traceroute_dialog',
         'ui.ssh_dialog',
         'ui.video_config_dialog',

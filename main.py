@@ -3361,7 +3361,10 @@ class MainWindow(QMainWindow):
 
     def open_wifi_diagnostic_dialog(self):
         from ui.wifi_diagnostic_dialog import WifiDiagnosticDialog
-        dlg = WifiDiagnosticDialog(self, is_dark=self.is_dark_mode)
+        cur_name = self.local_info.get("name") or self.local_info.get("interface", "")
+        cur_type = (self.local_info.get("type") or "").lower()
+        wifi_iface = cur_name if ("wi-fi" in cur_type or "wifi" in cur_type or cur_name.startswith("wl")) else ""
+        dlg = WifiDiagnosticDialog(self, is_dark=self.is_dark_mode, initial_iface=wifi_iface)
         try:
             dlg.showMaximized()
             dlg.exec_()
