@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.12.7"
+APP_VERSION = "2.12.8"
 APP_RELEASE_DATE = "29/11/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.12.8",
+        "date": "29/11/2026",
+        "title": "Descoberta L2 de Câmeras IP / NVRs Mesmo Fora da Faixa IP (SADP, Dahua/Intelbras & ONVIF)",
+        "notes": [
+            "Novo modo nativo em C (`--discover-cctv <iface> [timeout]` em `native/l2_sniffer.c`) usando socket raw AF_PACKET com promiscuidade L2 para enviar e capturar sondas Hikvision SADP (`239.255.255.250:37020`), Dahua/Intelbras `DHDiscover` (`239.255.255.251:37810` + broadcast) e ONVIF WS-Discovery (`239.255.255.250:3702`), funcionando mesmo com `rp_filter` restritivo ou placas USB sem IPv4.",
+            "Novo motor `core/cctv_discovery_engine.py` com parsers SADP XML, DHIP JSON/binário e ONVIF, detecção automática de faixa IP (`is_ip_in_subnet`), deduplicação multi-protocolo e conversão direta para `HostRecord` na tabela principal.",
+            "Nova janela `ui/cctv_discovery_dialog.py` acessível pelo botão `🎥 SADP / L2` na barra principal e menu Ferramentas, com seletor de placa (incluindo USB sem IP), filtro 'Somente Fora da Faixa IP', envio em 1 clique para a tabela principal, cópia RTSP/CSV e integração automática no Scan principal (`ScanWorker`).",
+        ],
+    },
     {
         "version": "v2.12.7",
         "date": "29/11/2026",

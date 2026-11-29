@@ -195,6 +195,7 @@ from core.scanner_engine import (
     send_wake_on_lan,
 )
 from core.onvif_engine import discover_onvif_devices
+from core.cctv_discovery_engine import cctv_device_to_host_record, discover_all_cctv_devices
 from ui.nmap_dialog import NmapDialog
 from ui.interface_dialog import NetworkInterfaceDialog
 from ui.ui_theme import DARK_STYLESHEET, LIGHT_STYLESHEET, LivePingOscilloscope
@@ -256,8 +257,26 @@ class ScanWorker(QThread):
                 except Exception as e:
                     print(f"UPnP discovery error: {e}")
 
+            cctv_l2_devices = []
+            if self.enable_onvif and self._is_running:
+                iface_name = self.local_info.get("name") or self.local_info.get("interface", "")
+                local_ip = self.local_info.get("ip", "")
+                prefix = self.local_info.get("prefix", "24")
+                self.progress_updated.emit(0, len(self.ip_list), "Descoberta L2 SADP / Dahua / CFTV (mesmo fora da faixa IP)...")
+                try:
+                    cctv_l2_devices, _ = discover_all_cctv_devices(
+                        iface_name=iface_name,
+                        local_ip=local_ip,
+                        prefix=prefix,
+                        timeout=1.6,
+                        cancel_cb=lambda: not self._is_running,
+                    )
+                except Exception as e:
+                    print(f"CCTV L2 discovery error: {e}")
+
             total = len(self.ip_list)
             processed = 0
+            emitted_ips = set()
 
             with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
                 future_to_ip = {
@@ -276,11 +295,19 @@ class ScanWorker(QThread):
                         record = future.result()
                         if record and record.alive:
                             found_count += 1
+                            emitted_ips.add(record.ip)
                             self.host_found.emit(record)
                     except Exception as ex:
                         print(f"Error scanning {ip}: {ex}")
 
                     self.progress_updated.emit(processed, total, ip)
+
+            if self._is_running and cctv_l2_devices:
+                for dev in cctv_l2_devices:
+                    if dev.ip and dev.ip not in emitted_ips:
+                        found_count += 1
+                        emitted_ips.add(dev.ip)
+                        self.host_found.emit(cctv_device_to_host_record(dev))
         except Exception as scan_err:
             print(f"Erro inesperado no ScanWorker: {scan_err}")
         finally:
@@ -675,6 +702,10 @@ class MainWindow(QMainWindow):
         self.act_wifi_diag.triggered.connect(self.open_wifi_diagnostic_dialog)
         self.menu_tools.addAction(self.act_wifi_diag)
 
+        self.act_cctv_l2 = QAction("🎥 Descoberta L2 / SADP (Câmeras Fora da Faixa)...", self)
+        self.act_cctv_l2.triggered.connect(self.open_cctv_discovery_dialog)
+        self.menu_tools.addAction(self.act_cctv_l2)
+
         # 4. Segurança & Auditoria (Nmap, Network Guard, Watchdog, Snapshots)
         self.menu_security = menu_bar.addMenu(tr("menu_security", "Segurança"))
         self.act_nmap = QAction(tr("nmap_scan"), self)
@@ -955,6 +986,14 @@ class MainWindow(QMainWindow):
         self.btn_camera_cfg.setToolTip("Configurar resolução de exibição, player preferido e latência de câmeras (RTSP)")
         self.btn_camera_cfg.clicked.connect(self.open_camera_config_dialog)
         ribbon_layout.addWidget(self.btn_camera_cfg)
+
+        # SADP / Layer-2 CCTV out-of-subnet discovery button
+        self.btn_sadp = QPushButton("🎥 SADP / L2")
+        self.btn_sadp.setObjectName("ribbonBtn")
+        self.btn_sadp.setFixedHeight(28)
+        self.btn_sadp.setToolTip("Descobrir câmeras Hikvision SADP, Dahua/Intelbras e ONVIF em Camada 2 (mesmo fora da faixa IP)")
+        self.btn_sadp.clicked.connect(self.open_cctv_discovery_dialog)
+        ribbon_layout.addWidget(self.btn_sadp)
 
         # Nmap Scanner tool button
         self.btn_nmap = QPushButton("🔍 Nmap")
@@ -3365,6 +3404,22 @@ class MainWindow(QMainWindow):
         cur_type = (self.local_info.get("type") or "").lower()
         wifi_iface = cur_name if ("wi-fi" in cur_type or "wifi" in cur_type or cur_name.startswith("wl")) else ""
         dlg = WifiDiagnosticDialog(self, is_dark=self.is_dark_mode, initial_iface=wifi_iface)
+        try:
+            dlg.showMaximized()
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
+    def _on_cctv_devices_added(self, records: list):
+        for rec in records:
+            if rec and getattr(rec, "ip", ""):
+                self.on_host_found(rec)
+
+    def open_cctv_discovery_dialog(self):
+        from ui.cctv_discovery_dialog import CctvDiscoveryDialog
+        iface = self.local_info.get("name") or self.local_info.get("interface", "")
+        dlg = CctvDiscoveryDialog(self, initial_iface=iface, is_dark=self.is_dark_mode)
+        dlg.devices_added_to_main.connect(self._on_cctv_devices_added)
         try:
             dlg.showMaximized()
             dlg.exec_()

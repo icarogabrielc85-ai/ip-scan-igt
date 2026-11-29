@@ -1,10 +1,10 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.12.7 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.12.8 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.7_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.8_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
 **Data da Última Atualização:** 29/11/2026  
 
@@ -59,7 +59,7 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.12.7)"]
+        MW["MainWindow (IP Scan IGT v2.12.8)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
@@ -379,6 +379,11 @@ flowchart TD
 - **Motor Avançado de Auditoria e Saúde Wi-Fi ([`core/wifi_diagnostic_engine.py`](../core/wifi_diagnostic_engine.py)):**
   - Ranking inteligente de canais (`analyze_channel_recommendations`), auditoria de segurança/Evil Twin/Roaming (`audit_wifi_security`), Score 0–100 + QoE (`compute_wifi_health_score`), teste comparativo Gateway vs Internet (`run_wifi_stability_test`) e coleta não bloqueante via `nmcli`/sysfs/`nl80211` para adaptadores USB Wi-Fi 6E/7 (`rtw89`).
 
+### 4.22. Descoberta L2 de Câmeras IP / NVRs Fora da Faixa IP — SADP, Dahua/Intelbras & ONVIF (v2.12.8)
+- **Captura e Envio em Camada 2 (`native/l2_sniffer.c` `--discover-cctv <iface> [timeout]`):** Envia sondas raw via `AF_PACKET` (`SOCK_RAW` + `PACKET_MR_PROMISC`) com destino RFC 1112 multicast/broadcast para **Hikvision SADP (`239.255.255.250:37020`)**, **Dahua / Intelbras DHDiscover (`239.255.255.251:37810` e `255.255.255.255:37810`)** e **ONVIF WS-Discovery (`239.255.255.250:3702`)**, ignorando limitações de `rp_filter` e funcionando até em placas USB Ethernet sem IPv4 configurado.
+- **Motor Multi-Protocolo (`core/cctv_discovery_engine.py`):** Parsers `parse_sadp_xml`, `parse_dahua_packet`, `parse_onvif_probe_match` e `parse_l2_cctv_line`, verificação de sub-rede (`is_ip_in_subnet`), mesclagem por MAC e conversão direta para `HostRecord` (`cctv_device_to_host_record`).
+- **Interface Dedicada & Scan Integrado (`ui/cctv_discovery_dialog.py`, `main.py`):** Botão `🎥 SADP / L2` no ribbon principal com seletor de placa, filtro `Somente Fora da Faixa IP`, envio em 1 clique para a tabela principal, cópia de URL RTSP/CSV e injeção automática de câmeras descobertas em L2 no `ScanWorker`.
+
 ---
 
 ## 5. UI/UX Design System e Regras de Interface
@@ -433,4 +438,4 @@ flowchart TD
 - **`Ctrl + Q`**: Sair do Aplicativo
 
 ---
-*Blueprint oficial v2.12.7 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+*Blueprint oficial v2.12.8 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

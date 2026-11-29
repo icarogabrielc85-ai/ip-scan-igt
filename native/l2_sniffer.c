@@ -530,6 +530,353 @@ static int run_ethtool_cable_test(const char *interface) {
 
 #endif
 
+#include <stdint.h>
+#include <poll.h>
+#include <sys/time.h>
+
+static uint16_t ipv4_header_checksum(const unsigned char *buf, int len) {
+    uint32_t sum = 0;
+    int i;
+    for (i = 0; i + 1 < len; i += 2) {
+        sum += (uint32_t)((buf[i] << 8) | buf[i + 1]);
+    }
+    if (len & 1) {
+        sum += (uint32_t)(buf[len - 1] << 8);
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xffffU) + (sum >> 16);
+    }
+    return (uint16_t)(~sum & 0xffffU);
+}
+
+static uint16_t udp_ipv4_checksum(uint32_t src_ip_be, uint32_t dst_ip_be,
+                                  const unsigned char *udp_pkt, size_t udp_len) {
+    uint32_t sum = 0;
+    uint32_t src_h = ntohl(src_ip_be);
+    uint32_t dst_h = ntohl(dst_ip_be);
+    size_t i;
+
+    sum += (src_h >> 16) & 0xffffU;
+    sum += src_h & 0xffffU;
+    sum += (dst_h >> 16) & 0xffffU;
+    sum += dst_h & 0xffffU;
+    sum += 17U; /* IPPROTO_UDP */
+    sum += (uint32_t)(udp_len & 0xffffU);
+
+    for (i = 0; i + 1 < udp_len; i += 2) {
+        sum += (uint32_t)((udp_pkt[i] << 8) | udp_pkt[i + 1]);
+    }
+    if (udp_len & 1U) {
+        sum += (uint32_t)(udp_pkt[udp_len - 1] << 8);
+    }
+    while (sum >> 16) {
+        sum = (sum & 0xffffU) + (sum >> 16);
+    }
+    {
+        uint16_t res = (uint16_t)(~sum & 0xffffU);
+        return res == 0 ? 0xffffU : res;
+    }
+}
+
+static int send_raw_udp_mcast(int sock, int ifindex, const unsigned char src_mac[6],
+                              uint32_t src_ip_be, uint32_t dst_ip_be,
+                              uint16_t src_port, uint16_t dst_port,
+                              const unsigned char *payload, size_t payload_len) {
+    unsigned char frame[1518];
+    size_t ip_len = 20U + 8U + payload_len;
+    size_t total_len = 14U + ip_len;
+    uint32_t dst_h = ntohl(dst_ip_be);
+    struct sockaddr_ll sll;
+    uint16_t ip_csum;
+    uint16_t udp_csum;
+
+    if (total_len > sizeof(frame)) {
+        return -1;
+    }
+
+    memset(frame, 0, total_len);
+
+    /* Destination MAC: broadcast or RFC 1112 IPv4 multicast */
+    if (dst_h == 0xffffffffU) {
+        memset(frame, 0xff, 6);
+    } else {
+        frame[0] = 0x01;
+        frame[1] = 0x00;
+        frame[2] = 0x5e;
+        frame[3] = (unsigned char)((dst_h >> 16) & 0x7fU);
+        frame[4] = (unsigned char)((dst_h >> 8) & 0xffU);
+        frame[5] = (unsigned char)(dst_h & 0xffU);
+    }
+    memcpy(frame + 6, src_mac, 6);
+    frame[12] = 0x08;
+    frame[13] = 0x00;
+
+    /* IPv4 Header (20 bytes at offset 14) */
+    frame[14] = 0x45;
+    frame[15] = 0x00;
+    frame[16] = (unsigned char)((ip_len >> 8) & 0xffU);
+    frame[17] = (unsigned char)(ip_len & 0xffU);
+    frame[18] = 0x12;
+    frame[19] = 0x34;
+    frame[20] = 0x00;
+    frame[21] = 0x00;
+    frame[22] = 0x04; /* TTL */
+    frame[23] = 17;   /* UDP */
+    memcpy(frame + 26, &src_ip_be, 4);
+    memcpy(frame + 30, &dst_ip_be, 4);
+    ip_csum = ipv4_header_checksum(frame + 14, 20);
+    frame[24] = (unsigned char)((ip_csum >> 8) & 0xffU);
+    frame[25] = (unsigned char)(ip_csum & 0xffU);
+
+    /* UDP Header (8 bytes at offset 34) */
+    {
+        size_t udp_len = 8U + payload_len;
+        frame[34] = (unsigned char)((src_port >> 8) & 0xffU);
+        frame[35] = (unsigned char)(src_port & 0xffU);
+        frame[36] = (unsigned char)((dst_port >> 8) & 0xffU);
+        frame[37] = (unsigned char)(dst_port & 0xffU);
+        frame[38] = (unsigned char)((udp_len >> 8) & 0xffU);
+        frame[39] = (unsigned char)(udp_len & 0xffU);
+        if (payload_len > 0) {
+            memcpy(frame + 42, payload, payload_len);
+        }
+        udp_csum = udp_ipv4_checksum(src_ip_be, dst_ip_be, frame + 34, udp_len);
+        frame[40] = (unsigned char)((udp_csum >> 8) & 0xffU);
+        frame[41] = (unsigned char)(udp_csum & 0xffU);
+    }
+
+    memset(&sll, 0, sizeof(sll));
+    sll.sll_family = AF_PACKET;
+    sll.sll_protocol = htons(ETH_P_ALL);
+    sll.sll_ifindex = ifindex;
+    sll.sll_halen = 6;
+    memcpy(sll.sll_addr, frame, 6);
+
+    return sendto(sock, frame, total_len, 0, (struct sockaddr *)&sll, sizeof(sll)) >= 0 ? 0 : -1;
+}
+
+static void send_cctv_probe_burst(int sock, int ifindex, const unsigned char src_mac[6], uint32_t src_ip_be) {
+    static const char sadp_probe[] =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>"
+        "<Probe><Uuid>IPSCAN-IGT-L2-SADP-0001</Uuid><Types>inquiry</Types></Probe>";
+
+    static const char onvif_probe[] =
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
+        "<e:Envelope xmlns:e=\"http://www.w3.org/2003/05/soap-envelope\" "
+        "xmlns:w=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\" "
+        "xmlns:d=\"http://schemas.xmlsoap.org/ws/2005/04/discovery\" "
+        "xmlns:dn=\"http://www.onvif.org/ver10/network/wsdl\">"
+        "<e:Header>"
+        "<w:MessageID>uuid:11111111-2222-3333-4444-555555555555</w:MessageID>"
+        "<w:To e:mustUnderstand=\"true\">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>"
+        "<w:Action a:mustUnderstand=\"true\" xmlns:a=\"http://schemas.xmlsoap.org/ws/2004/08/addressing\">"
+        "http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action>"
+        "</e:Header>"
+        "<e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body>"
+        "</e:Envelope>";
+
+    static const char dahua_json[] = "{\"method\":\"DHDiscover.search\",\"params\":{\"mac\":\"\",\"uni\":1}}\n";
+    unsigned char dahua_pkt[32 + sizeof(dahua_json) - 1];
+    size_t d_json_len = sizeof(dahua_json) - 1;
+
+    uint32_t mcast_250 = inet_addr("239.255.255.250");
+    uint32_t mcast_251 = inet_addr("239.255.255.251");
+    uint32_t bcast_all = inet_addr("255.255.255.255");
+
+    /* Hikvision SADP */
+    send_raw_udp_mcast(sock, ifindex, src_mac, src_ip_be, mcast_250, 47020, 37020,
+                       (const unsigned char *)sadp_probe, strlen(sadp_probe));
+
+    /* ONVIF WS-Discovery */
+    send_raw_udp_mcast(sock, ifindex, src_mac, src_ip_be, mcast_250, 43702, 3702,
+                       (const unsigned char *)onvif_probe, strlen(onvif_probe));
+
+    /* Dahua / Intelbras DHDiscover DHIP header (32 bytes) + JSON */
+    memset(dahua_pkt, 0, sizeof(dahua_pkt));
+    dahua_pkt[0] = 0x20;
+    dahua_pkt[4] = 'D';
+    dahua_pkt[5] = 'H';
+    dahua_pkt[6] = 'I';
+    dahua_pkt[7] = 'P';
+    dahua_pkt[16] = (unsigned char)(d_json_len & 0xffU);
+    dahua_pkt[17] = (unsigned char)((d_json_len >> 8) & 0xffU);
+    dahua_pkt[24] = (unsigned char)(d_json_len & 0xffU);
+    dahua_pkt[25] = (unsigned char)((d_json_len >> 8) & 0xffU);
+    memcpy(dahua_pkt + 32, dahua_json, d_json_len);
+
+    send_raw_udp_mcast(sock, ifindex, src_mac, src_ip_be, mcast_251, 47810, 37810,
+                       dahua_pkt, sizeof(dahua_pkt));
+    send_raw_udp_mcast(sock, ifindex, src_mac, src_ip_be, bcast_all, 47810, 37810,
+                       dahua_pkt, sizeof(dahua_pkt));
+}
+
+static int run_cctv_l2_discovery(const char *interface, int timeout_sec) {
+    int sock;
+    struct ifreq ifr;
+    int ifindex;
+    unsigned char our_mac[6];
+    uint32_t our_ip_be = 0;
+    struct sockaddr_ll sll;
+    struct packet_mreq mreq;
+    struct timespec start;
+    int sent_second_burst = 0;
+    unsigned char buf[4096];
+
+    if (!interface || !interface[0]) {
+        fprintf(stderr, "ERROR_ARG: Interface obrigatoria para --discover-cctv\n");
+        return 2;
+    }
+    if (timeout_sec < 1) timeout_sec = 1;
+    if (timeout_sec > 30) timeout_sec = 30;
+
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+    if (sock < 0) {
+        fprintf(stderr, "ERROR_PERMISSION: %s\n", strerror(errno));
+        return 1;
+    }
+
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFINDEX, &ifr) < 0) {
+        fprintf(stderr, "ERROR_IFACE: %s (%s)\n", interface, strerror(errno));
+        close(sock);
+        return 1;
+    }
+    ifindex = ifr.ifr_ifindex;
+
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFHWADDR, &ifr) < 0) {
+        memset(our_mac, 0x02, 6);
+    } else {
+        memcpy(our_mac, ifr.ifr_hwaddr.sa_data, 6);
+    }
+
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFADDR, &ifr) == 0 && ifr.ifr_addr.sa_family == AF_INET) {
+        struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
+        our_ip_be = sin->sin_addr.s_addr;
+    }
+
+    memset(&sll, 0, sizeof(sll));
+    sll.sll_family = AF_PACKET;
+    sll.sll_protocol = htons(ETH_P_ALL);
+    sll.sll_ifindex = ifindex;
+    if (bind(sock, (struct sockaddr *)&sll, sizeof(sll)) < 0) {
+        fprintf(stderr, "ERROR_BIND: %s (%s)\n", interface, strerror(errno));
+        close(sock);
+        return 1;
+    }
+
+    memset(&mreq, 0, sizeof(mreq));
+    mreq.mr_ifindex = ifindex;
+    mreq.mr_type = PACKET_MR_PROMISC;
+    (void)setsockopt(sock, SOL_PACKET, PACKET_ADD_MEMBERSHIP, &mreq, sizeof(mreq));
+
+    clock_gettime(CLOCK_MONOTONIC, &start);
+    send_cctv_probe_burst(sock, ifindex, our_mac, our_ip_be);
+
+    while (g_running) {
+        double elapsed = elapsed_monotonic_sec(&start);
+        struct pollfd pfd;
+        int rc;
+
+        if (elapsed >= (double)timeout_sec) {
+            break;
+        }
+        if (!sent_second_burst && timeout_sec >= 2 && elapsed >= (double)timeout_sec * 0.45) {
+            send_cctv_probe_burst(sock, ifindex, our_mac, our_ip_be);
+            sent_second_burst = 1;
+        }
+
+        pfd.fd = sock;
+        pfd.events = POLLIN;
+        pfd.revents = 0;
+        rc = poll(&pfd, 1, 200);
+        if (rc <= 0) {
+            continue;
+        }
+
+        {
+            ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
+            size_t l3_off = 14U;
+            uint16_t ethertype;
+            size_t ihl;
+            uint16_t src_port, dst_port, udp_len;
+            size_t payload_off, payload_len, k;
+
+            if (n < 42) {
+                continue;
+            }
+            /* Skip frames transmitted by our own interface MAC */
+            if (memcmp(buf + 6, our_mac, 6) == 0) {
+                continue;
+            }
+
+            ethertype = (uint16_t)((buf[12] << 8) | buf[13]);
+            if (ethertype == 0x8100 && n >= 46) {
+                ethertype = (uint16_t)((buf[16] << 8) | buf[17]);
+                l3_off = 18U;
+            }
+            if (ethertype != 0x0800) {
+                continue;
+            }
+            if ((size_t)n < l3_off + 20U) {
+                continue;
+            }
+            if ((buf[l3_off] >> 4) != 4) {
+                continue;
+            }
+            if (buf[l3_off + 9] != 17) {
+                continue;
+            }
+
+            ihl = (size_t)(buf[l3_off] & 0x0fU) * 4U;
+            if (ihl < 20U || (size_t)n < l3_off + ihl + 8U) {
+                continue;
+            }
+
+            src_port = (uint16_t)((buf[l3_off + ihl] << 8) | buf[l3_off + ihl + 1]);
+            dst_port = (uint16_t)((buf[l3_off + ihl + 2] << 8) | buf[l3_off + ihl + 3]);
+            udp_len = (uint16_t)((buf[l3_off + ihl + 4] << 8) | buf[l3_off + ihl + 5]);
+
+            if (!(src_port == 37020 || dst_port == 37020 ||
+                  src_port == 37810 || dst_port == 37810 ||
+                  src_port == 3702  || dst_port == 43702 ||
+                  src_port == 5050)) {
+                continue;
+            }
+
+            if (udp_len < 8U) {
+                continue;
+            }
+            payload_off = l3_off + ihl + 8U;
+            payload_len = (size_t)udp_len - 8U;
+            if (payload_off + payload_len > (size_t)n) {
+                payload_len = (size_t)n - payload_off;
+            }
+            if (payload_len == 0U) {
+                continue;
+            }
+
+            printf("CCTV_PKT:%02x:%02x:%02x:%02x:%02x:%02x:%u.%u.%u.%u:%u:%u:",
+                   buf[6], buf[7], buf[8], buf[9], buf[10], buf[11],
+                   buf[l3_off + 12], buf[l3_off + 13], buf[l3_off + 14], buf[l3_off + 15],
+                   (unsigned int)src_port, (unsigned int)dst_port);
+            for (k = 0; k < payload_len; k++) {
+                printf("%02x", buf[payload_off + k]);
+            }
+            printf("\n");
+        }
+    }
+
+    close(sock);
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     char *interface = NULL;
     int timeout_sec = 35;
@@ -548,6 +895,11 @@ int main(int argc, char *argv[]) {
         if (strcmp(argv[1], "--cable-test") == 0 || strcmp(argv[1], "-c") == 0) {
             install_signal_handlers();
             return run_ethtool_cable_test(argc >= 3 ? argv[2] : "");
+        }
+        if (strcmp(argv[1], "--discover-cctv") == 0) {
+            int d_timeout = (argc >= 4) ? atoi(argv[3]) : 3;
+            install_signal_handlers();
+            return run_cctv_l2_discovery(argc >= 3 ? argv[2] : "", d_timeout);
         }
         interface = argv[1];
     }
