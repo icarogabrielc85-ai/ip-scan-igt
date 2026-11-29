@@ -16,6 +16,7 @@ import time
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 CORE_TESTS = [
+    "tests/test_ui_layout_1366.py",
     "tests/test_cctv_discovery.py",
     "tests/test_wifi_lifecycle.py",
     "tests/test_nmap_dialog.py",

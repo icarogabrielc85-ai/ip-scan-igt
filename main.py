@@ -796,37 +796,36 @@ class MainWindow(QMainWindow):
         main_layout.setSpacing(0)
 
         # =========================================================================
-        # 1. TIER 1 - MAIN HEADER BAR (Brand, Scan, IP Range, Mask, Search, Update)
+        # 1. TIER 1 - MAIN HEADER BAR (Brand, Scan, Interface Pill, Range Pill, Search, Sys)
         # =========================================================================
         top_bar = QFrame()
         top_bar.setObjectName("topBar")
+        self.top_bar = top_bar
         top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(12, 6, 12, 6)
-        top_layout.setSpacing(8)
+        top_layout.setContentsMargins(6, 4, 6, 4)
+        top_layout.setSpacing(5)
 
         # Brand logo + Program Name + Version Tag
         brand_frame = QFrame()
         brand_frame.setObjectName("brandFrame")
         brand_layout = QHBoxLayout(brand_frame)
-        brand_layout.setContentsMargins(0, 0, 4, 0)
-        brand_layout.setSpacing(6)
+        brand_layout.setContentsMargins(0, 0, 2, 0)
+        brand_layout.setSpacing(4)
 
         icon_lbl = QLabel()
         icon_path = get_resource_path("icon.png")
         if os.path.exists(icon_path):
-            pix = QPixmap(icon_path).scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            pix = QPixmap(icon_path).scaled(20, 20, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             icon_lbl.setPixmap(pix)
         brand_layout.addWidget(icon_lbl)
 
         lbl_app_name = QLabel("IP Scan IGT")
         lbl_app_name.setObjectName("lblAppName")
-        lbl_app_name.setMinimumWidth(85)
         brand_layout.addWidget(lbl_app_name)
 
         self.lbl_version_badge = QLabel(get_short_version())
         self.lbl_version_badge.setObjectName("lblVersionBadge")
-        self.lbl_version_badge.setFixedHeight(22)
-        self.lbl_version_badge.setMinimumWidth(50)
+        self.lbl_version_badge.setFixedHeight(20)
         self.lbl_version_badge.setToolTip(f"Versão Instalada: {get_full_version()}\nClique para ver o histórico completo de atualizações.")
         self.lbl_version_badge.setCursor(Qt.PointingHandCursor)
         self.lbl_version_badge.mousePressEvent = lambda e: self.show_changelog_dialog()
@@ -839,264 +838,117 @@ class MainWindow(QMainWindow):
         sep_brand = QFrame()
         sep_brand.setFrameShape(QFrame.VLine)
         sep_brand.setFrameShadow(QFrame.Sunken)
-        sep_brand.setStyleSheet("color: #475569; margin: 4px 2px;")
+        sep_brand.setStyleSheet("color: #475569; margin: 3px 1px;")
         top_layout.addWidget(sep_brand)
 
-        # Big "Verificar" green button
+        # Primary Scan button
         self.btn_start = QPushButton("▶  Verificar")
         self.btn_start.setObjectName("btnStart")
-        self.btn_start.setMinimumHeight(34)
-        self.btn_start.setMinimumWidth(112)
+        self.btn_start.setMinimumHeight(30)
+        self.btn_start.setMinimumWidth(98)
         self.btn_start.clicked.connect(self.toggle_scan)
         top_layout.addWidget(self.btn_start)
 
-        # Direct network interface selector (Ethernet, USB, Wi-Fi, VPN)
-        self.lbl_iface = QLabel("Placa:")
-        self.lbl_iface.setStyleSheet("font-weight: 600; font-size: 12px;")
-        top_layout.addWidget(self.lbl_iface)
+        # Pill 1: Network Interface Selector + Quick Menu
+        iface_pill = QFrame()
+        iface_pill.setObjectName("ifacePill")
+        iface_lay = QHBoxLayout(iface_pill)
+        iface_lay.setContentsMargins(3, 2, 3, 2)
+        iface_lay.setSpacing(3)
 
         self.combo_iface = _RefreshableInterfaceCombo(
             on_before_popup=self.populate_interface_combo
         )
         self.combo_iface.setObjectName("comboIface")
-        self.combo_iface.setFixedHeight(30)
-        self.combo_iface.setMinimumWidth(195)
-        self.combo_iface.setMaximumWidth(260)
-        self.combo_iface.setToolTip("Selecionar placa de rede ativa (Ethernet, USB, Wi-Fi, VPN)")
+        self.combo_iface.setFixedHeight(26)
+        self.combo_iface.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_iface.setMinimumContentsLength(10)
+        self.combo_iface.setFixedWidth(182)
+        self.combo_iface.view().setMinimumWidth(260)
+        self.combo_iface.setToolTip("Placa de rede ativa (Ethernet, USB, Wi-Fi, VPN)")
         self.combo_iface.activated.connect(self.on_interface_combo_changed)
-        top_layout.addWidget(self.combo_iface)
+        iface_lay.addWidget(self.combo_iface)
         self.populate_interface_combo()
 
-        # Compact "🖧 ▾" menu button for quick actions & full Interface Dialog
-        self.btn_subnet = QPushButton("🖧 ▾")
+        self.btn_subnet = QPushButton("🖧")
         self.btn_subnet.setObjectName("btnSubnet")
-        self.btn_subnet.setMinimumHeight(34)
-        self.btn_subnet.setMinimumWidth(46)
+        self.btn_subnet.setFixedHeight(26)
+        self.btn_subnet.setFixedWidth(32)
         self.btn_subnet.setToolTip("Menu rápido de placas de rede, recarregar e gerenciar interfaces")
         self.btn_subnet.clicked.connect(self.show_interface_menu)
-        top_layout.addWidget(self.btn_subnet)
+        iface_lay.addWidget(self.btn_subnet)
+        top_layout.addWidget(iface_pill)
 
-        # Range inputs
-        self.lbl_from = QLabel("Faixa:")
-        self.lbl_from.setStyleSheet("font-weight: 600; font-size: 12px;")
-        top_layout.addWidget(self.lbl_from)
+        # Pill 2: IP Range + Compact CIDR Mask
+        range_pill = QFrame()
+        range_pill.setObjectName("rangePill")
+        range_lay = QHBoxLayout(range_pill)
+        range_lay.setContentsMargins(4, 2, 4, 2)
+        range_lay.setSpacing(3)
 
         self.txt_start_ip = QLineEdit(self.local_info.get("start_ip", "192.168.1.1"))
         self.txt_start_ip.setObjectName("txtStartIp")
-        self.txt_start_ip.setFixedWidth(134)
-        self.txt_start_ip.setFixedHeight(30)
+        self.txt_start_ip.setFixedWidth(124)
+        self.txt_start_ip.setFixedHeight(26)
         self.txt_start_ip.setAlignment(Qt.AlignCenter)
-        self.txt_start_ip.setToolTip("Endereço IP inicial da faixa de varredura")
-        top_layout.addWidget(self.txt_start_ip)
+        self.txt_start_ip.setToolTip("Endereço IP inicial da faixa de varredura (suporta CIDR ex: 192.168.1.0/24)")
+        range_lay.addWidget(self.txt_start_ip)
 
-        lbl_sep = QLabel("➔")
-        lbl_sep.setStyleSheet("font-weight: bold; font-size: 13px; color: #64748b; margin: 0 1px;")
-        top_layout.addWidget(lbl_sep)
+        lbl_sep = QLabel("→")
+        lbl_sep.setStyleSheet("font-weight: bold; font-size: 12px; color: #64748b; border: none; background: transparent; margin: 0;")
+        range_lay.addWidget(lbl_sep)
 
         self.txt_end_ip = QLineEdit(self.local_info.get("end_ip", "192.168.1.254"))
         self.txt_end_ip.setObjectName("txtEndIp")
-        self.txt_end_ip.setFixedWidth(134)
-        self.txt_end_ip.setFixedHeight(30)
+        self.txt_end_ip.setFixedWidth(124)
+        self.txt_end_ip.setFixedHeight(26)
         self.txt_end_ip.setAlignment(Qt.AlignCenter)
         self.txt_end_ip.setToolTip("Endereço IP final da faixa de varredura")
-        top_layout.addWidget(self.txt_end_ip)
-
-        self.lbl_mask = QLabel("Máscara:")
-        self.lbl_mask.setStyleSheet("font-weight: 600; font-size: 12px;")
-        top_layout.addWidget(self.lbl_mask)
+        range_lay.addWidget(self.txt_end_ip)
 
         self.combo_mask = QComboBox()
-        self.combo_mask.setMinimumWidth(190)
-        self.combo_mask.setFixedHeight(30)
+        self.combo_mask.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_mask.setMinimumContentsLength(6)
+        self.combo_mask.setFixedWidth(114)
+        self.combo_mask.setFixedHeight(26)
+        self.combo_mask.view().setMinimumWidth(220)
         self.combo_mask.setToolTip("Máscara de sub-rede / Prefixo CIDR da rede")
         self.populate_mask_combo()
         self.set_mask_cidr(self.local_info.get("cidr", 24))
         self.combo_mask.currentIndexChanged.connect(self.on_mask_changed)
         self.combo_mask.activated.connect(self.on_mask_changed)
-        top_layout.addWidget(self.combo_mask)
+        range_lay.addWidget(self.combo_mask)
+        top_layout.addWidget(range_pill)
 
         self.txt_start_ip.textChanged.connect(self.on_start_ip_text_changed)
         self.txt_start_ip.editingFinished.connect(self.on_start_ip_editing_finished)
         self.txt_end_ip.textChanged.connect(self.auto_detect_mask_from_inputs)
 
-        # Search filter
+        # Search filter (absorbs spare horizontal space)
         self.txt_search = QLineEdit()
         self.txt_search.setPlaceholderText("🔍 Filtrar...")
         self.txt_search.setClearButtonEnabled(True)
-        self.txt_search.setFixedHeight(30)
-        self.txt_search.setMinimumWidth(120)
+        self.txt_search.setFixedHeight(26)
+        self.txt_search.setMinimumWidth(90)
         self.txt_search.setToolTip("Filtrar dispositivos por nome, IP, MAC ou fabricante")
         self.txt_search.textChanged.connect(self.filter_current_tree)
         top_layout.addWidget(self.txt_search, 1)
 
-        # 1-Click Update Button
-        self.btn_update = QPushButton("🔄 Atualizar")
-        self.btn_update.setObjectName("btnUpdate")
-        self.btn_update.setFixedHeight(30)
-        self.btn_update.setMinimumWidth(90)
-        self.btn_update.setToolTip("Verificar e aplicar atualizações do repositório em 1 clique")
-        self.btn_update.clicked.connect(self.check_and_apply_update)
-        top_layout.addWidget(self.btn_update)
-
-        main_layout.addWidget(top_bar)
-
-        # =========================================================================
-        # 2. TIER 2 - RIBBON UTILITY BAR (Expand/Collapse, ONVIF, Nmap, Reports, KPIs)
-        # =========================================================================
-        ribbon_bar = QFrame()
-        ribbon_bar.setObjectName("ribbonBar")
-        ribbon_layout = QHBoxLayout(ribbon_bar)
-        ribbon_layout.setContentsMargins(8, 3, 8, 3)
-        ribbon_layout.setSpacing(4)
-
-        # Quick Expand/Collapse buttons
-        self.btn_expand = QPushButton("⊞ Expandir")
-        self.btn_expand.setObjectName("ribbonBtn")
-        self.btn_expand.setFixedHeight(28)
-        self.btn_expand.setToolTip("Expandir todos os serviços e recursos de todos os hosts [+] (Ctrl+E)")
-        self.btn_expand.clicked.connect(self.expand_all_results)
-        ribbon_layout.addWidget(self.btn_expand)
-
-        self.btn_collapse = QPushButton("⊟ Recolher")
-        self.btn_collapse.setObjectName("ribbonBtn")
-        self.btn_collapse.setFixedHeight(28)
-        self.btn_collapse.setToolTip("Recolher todos os dispositivos [-] (Ctrl+R)")
-        self.btn_collapse.clicked.connect(self.collapse_all_results)
-        ribbon_layout.addWidget(self.btn_collapse)
-
-        # Divider
-        sep_r1 = QFrame()
-        sep_r1.setFrameShape(QFrame.VLine)
-        sep_r1.setFrameShadow(QFrame.Sunken)
-        sep_r1.setStyleSheet("color: #475569; margin: 3px 2px;")
-        ribbon_layout.addWidget(sep_r1)
-
-        # ONVIF auto-discovery toggle
-        self.chk_onvif = QCheckBox("🎥 ONVIF")
-        self.chk_onvif.setChecked(True)
-        self.chk_onvif.setFixedHeight(28)
-        self.chk_onvif.setStyleSheet("font-weight: 600; padding: 0 4px;")
-        self.chk_onvif.setToolTip("Descobrir câmeras IP e gravadores NVR via protocolo ONVIF (WS-Discovery)")
-        ribbon_layout.addWidget(self.chk_onvif)
-
-        # Camera Video resolution / playback config button
-        self.btn_camera_cfg = QPushButton("⚙️ Vídeo")
-        self.btn_camera_cfg.setObjectName("ribbonBtn")
-        self.btn_camera_cfg.setFixedHeight(28)
-        self.btn_camera_cfg.setToolTip("Configurar resolução de exibição, player preferido e latência de câmeras (RTSP)")
-        self.btn_camera_cfg.clicked.connect(self.open_camera_config_dialog)
-        ribbon_layout.addWidget(self.btn_camera_cfg)
-
-        # SADP / Layer-2 CCTV out-of-subnet discovery button
-        self.btn_sadp = QPushButton("🎥 SADP / L2")
-        self.btn_sadp.setObjectName("ribbonBtn")
-        self.btn_sadp.setFixedHeight(28)
-        self.btn_sadp.setToolTip("Descobrir câmeras Hikvision SADP, Dahua/Intelbras e ONVIF em Camada 2 (mesmo fora da faixa IP)")
-        self.btn_sadp.clicked.connect(self.open_cctv_discovery_dialog)
-        ribbon_layout.addWidget(self.btn_sadp)
-
-        # Nmap Scanner tool button
-        self.btn_nmap = QPushButton("🔍 Nmap")
-        self.btn_nmap.setObjectName("ribbonBtn")
-        self.btn_nmap.setFixedHeight(28)
-        self.btn_nmap.setToolTip("Abrir console de auditoria profunda com Nmap (Ctrl+N)")
-        self.btn_nmap.clicked.connect(self.action_open_nmap)
-        ribbon_layout.addWidget(self.btn_nmap)
-
-        # Internet Health & DNS Quality Test button
-        self.btn_net_test = QPushButton("🌐 Internet")
-        self.btn_net_test.setObjectName("ribbonBtn")
-        self.btn_net_test.setFixedHeight(28)
-        self.btn_net_test.setToolTip("Testar conexão de internet, gateway, DNS da placa e benchmark dos principais servidores DNS mundiais")
-        self.btn_net_test.clicked.connect(self.open_internet_test_dialog)
-        ribbon_layout.addWidget(self.btn_net_test)
-
-        # Watchdog Continuous Monitoring button
-        self.btn_watchdog = QPushButton("🛡️ Watchdog")
-        self.btn_watchdog.setObjectName("ribbonBtn")
-        self.btn_watchdog.setFixedHeight(28)
-        self.btn_watchdog.setToolTip("Monitoramento contínuo em segundo plano dos dispositivos em Favoritos com alertas nativos no desktop")
-        self.btn_watchdog.clicked.connect(self.open_watchdog_dialog)
-        ribbon_layout.addWidget(self.btn_watchdog)
-
-        # Network Guard (ARP Spoofing / IP Conflict / Intruder Detection)
-        self.btn_guard = QPushButton("🚨 Guard")
-        self.btn_guard.setObjectName("ribbonBtn")
-        self.btn_guard.setFixedHeight(28)
-        self.btn_guard.setToolTip("Detecção de Intrusos (Novos MACs), Conflitos de IP e ataques de ARP Spoofing")
-        self.btn_guard.clicked.connect(self.open_network_guard_dialog)
-        ribbon_layout.addWidget(self.btn_guard)
-
-        # Audit Snapshots & Baseline Diff button
-        self.btn_snapshots = QPushButton("📸 Snapshots")
-        self.btn_snapshots.setObjectName("ribbonBtn")
-        self.btn_snapshots.setFixedHeight(28)
-        self.btn_snapshots.setToolTip("Salvar Snapshot Base da rede e comparar mudanças (Novos hosts, Ausentes, Portas e CVEs)")
-        self.btn_snapshots.clicked.connect(self.open_snapshot_diff_dialog)
-        ribbon_layout.addWidget(self.btn_snapshots)
-
-        # Switch Port Identification (LLDP / CDP / SNMP)
-        self.btn_switch_port = QPushButton("🔌 Porta Switch")
-        self.btn_switch_port.setObjectName("ribbonBtn")
-        self.btn_switch_port.setFixedHeight(28)
-        self.btn_switch_port.setToolTip("Identificar porta do switch gerenciável conectado via LLDP/CDP ou consulta SNMP (Ctrl+L)")
-        self.btn_switch_port.clicked.connect(self.action_open_lldp_dialog)
-        ribbon_layout.addWidget(self.btn_switch_port)
-
-        # Cable Diagnostic
-        self.btn_cable_test = QPushButton("⚡ Cable Test")
-        self.btn_cable_test.setObjectName("ribbonBtn")
-        self.btn_cable_test.setFixedHeight(28)
-        self.btn_cable_test.setToolTip(tr("tooltip_cable_test", "Diagnóstico e medição física de cabo de rede Ethernet (Ctrl+K)"))
-        self.btn_cable_test.clicked.connect(self.open_cable_diagnostic_dialog)
-        ribbon_layout.addWidget(self.btn_cable_test)
-
-        # Wi-Fi Diagnostic
-        self.btn_wifi_test = QPushButton("📶 Wi-Fi Test")
-        self.btn_wifi_test.setObjectName("ribbonBtn")
-        self.btn_wifi_test.setFixedHeight(28)
-        self.btn_wifi_test.setToolTip(tr("tooltip_wifi_test", "Diagnóstico, medição de sinal RSSI e análise de redes Wi-Fi (Ctrl+W)"))
-        self.btn_wifi_test.clicked.connect(self.open_wifi_diagnostic_dialog)
-        ribbon_layout.addWidget(self.btn_wifi_test)
-
-        # Executive Report Export Menu button
-        self.btn_report = QPushButton("📑 Relatório ▾")
-        self.btn_report.setObjectName("ribbonBtn")
-        self.btn_report.setFixedHeight(28)
-        self.btn_report.setToolTip("Gerar relatório executivo profissional em HTML/PDF, planilha CSV, JSON ou TXT")
-        self.btn_report.clicked.connect(self.show_report_menu)
-        ribbon_layout.addWidget(self.btn_report)
-
-        # Divider
-        sep_r2 = QFrame()
-        sep_r2.setFrameShape(QFrame.VLine)
-        sep_r2.setFrameShadow(QFrame.Sunken)
-        sep_r2.setStyleSheet("color: #475569; margin: 3px 2px;")
-        ribbon_layout.addWidget(sep_r2)
-
-        # Bottom panel toggle button
-        self.btn_panel_toggle = QPushButton("📈 Monitor")
-        self.btn_panel_toggle.setObjectName("ribbonBtn")
-        self.btn_panel_toggle.setFixedHeight(28)
-        self.btn_panel_toggle.setCheckable(True)
-        self.btn_panel_toggle.setChecked(True)
-        self.btn_panel_toggle.setToolTip("Exibir ou ocultar o painel inferior de osciloscópio e detalhes (Ctrl+P)")
-        self.btn_panel_toggle.clicked.connect(self.toggle_bottom_panel)
-        ribbon_layout.addWidget(self.btn_panel_toggle)
-
-        # Quick Theme button
-        self.btn_theme = QPushButton("🌙 Escuro")
+        # System controls anchored right: Theme + Language + Update
+        self.btn_theme = QPushButton("☀️ Claro" if self.is_dark_mode else "🌙 Escuro")
         self.btn_theme.setObjectName("ribbonBtn")
-        self.btn_theme.setFixedHeight(28)
+        self.btn_theme.setFixedHeight(26)
         self.btn_theme.setToolTip("Alternar Tema Claro / Escuro (Ctrl+T)")
         self.btn_theme.clicked.connect(self.toggle_theme)
-        ribbon_layout.addWidget(self.btn_theme)
+        top_layout.addWidget(self.btn_theme)
 
-        # Seletor Rápido de Idioma na Barra de Ferramentas (9 idiomas)
         self.combo_lang = QComboBox()
         self.combo_lang.setObjectName("comboLang")
-        self.combo_lang.setFixedHeight(28)
-        self.combo_lang.setMinimumWidth(135)
+        self.combo_lang.setFixedHeight(26)
+        self.combo_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_lang.setMinimumContentsLength(5)
+        self.combo_lang.setFixedWidth(118)
+        self.combo_lang.view().setMinimumWidth(160)
         self.combo_lang.setToolTip("Alterar idioma da aplicação (Change application language)")
         for code, lang_info in SUPPORTED_LANGUAGES.items():
             self.combo_lang.addItem(f"{lang_info['flag']}  {lang_info['native']}", code)
@@ -1104,38 +956,121 @@ class MainWindow(QMainWindow):
         if idx_lang >= 0:
             self.combo_lang.setCurrentIndex(idx_lang)
         self.combo_lang.currentIndexChanged.connect(self.on_lang_combo_changed)
-        ribbon_layout.addWidget(self.combo_lang)
+        top_layout.addWidget(self.combo_lang)
 
-        # Stretch spacer
+        self.btn_update = QPushButton("🔄 Atualizar")
+        self.btn_update.setObjectName("btnUpdate")
+        self.btn_update.setFixedHeight(26)
+        self.btn_update.setMinimumWidth(78)
+        self.btn_update.setToolTip("Verificar e aplicar atualizações do repositório em 1 clique")
+        self.btn_update.clicked.connect(self.check_and_apply_update)
+        top_layout.addWidget(self.btn_update)
+
+        main_layout.addWidget(top_bar)
+
+        # =========================================================================
+        # 2. TIER 2 - CLASSIFIED NOC TOOL GROUPS (Rede, CFTV, Auditoria, Exportar)
+        # =========================================================================
+        ribbon_bar = QFrame()
+        ribbon_bar.setObjectName("ribbonBar")
+        self.ribbon_bar = ribbon_bar
+        ribbon_layout = QHBoxLayout(ribbon_bar)
+        ribbon_layout.setContentsMargins(8, 3, 8, 3)
+        ribbon_layout.setSpacing(6)
+
+        # Group 1: REDE (Wi-Fi, Cable Test, Switch Port, Internet/DNS)
+        grp_net, net_lay = self._make_tool_group("REDE")
+        self.btn_wifi_test = QPushButton("📶 Wi-Fi Test")
+        self.btn_wifi_test.setObjectName("ribbonBtn")
+        self.btn_wifi_test.setFixedHeight(26)
+        self.btn_wifi_test.setToolTip(tr("tooltip_wifi_test", "Diagnóstico, medição de sinal RSSI e análise de redes Wi-Fi (Ctrl+W)"))
+        self.btn_wifi_test.clicked.connect(self.open_wifi_diagnostic_dialog)
+        net_lay.addWidget(self.btn_wifi_test)
+
+        self.btn_cable_test = QPushButton("⚡ Cable Test")
+        self.btn_cable_test.setObjectName("ribbonBtn")
+        self.btn_cable_test.setFixedHeight(26)
+        self.btn_cable_test.setToolTip(tr("tooltip_cable_test", "Diagnóstico e medição física de cabo de rede Ethernet (Ctrl+K)"))
+        self.btn_cable_test.clicked.connect(self.open_cable_diagnostic_dialog)
+        net_lay.addWidget(self.btn_cable_test)
+
+        self.btn_switch_port = QPushButton("🔌 Porta Switch")
+        self.btn_switch_port.setObjectName("ribbonBtn")
+        self.btn_switch_port.setFixedHeight(26)
+        self.btn_switch_port.setToolTip("Identificar porta do switch gerenciável conectado via LLDP/CDP ou consulta SNMP (Ctrl+L)")
+        self.btn_switch_port.clicked.connect(self.action_open_lldp_dialog)
+        net_lay.addWidget(self.btn_switch_port)
+
+        self.btn_net_test = QPushButton("🌐 Internet")
+        self.btn_net_test.setObjectName("ribbonBtn")
+        self.btn_net_test.setFixedHeight(26)
+        self.btn_net_test.setToolTip("Testar conexão de internet, gateway, DNS da placa e benchmark dos principais servidores DNS mundiais")
+        self.btn_net_test.clicked.connect(self.open_internet_test_dialog)
+        net_lay.addWidget(self.btn_net_test)
+        ribbon_layout.addWidget(grp_net)
+
+        # Group 2: CFTV (SADP / L2, Vídeo Config, ONVIF toggle)
+        grp_cctv, cctv_lay = self._make_tool_group("CFTV")
+        self.btn_sadp = QPushButton("🎥 SADP / L2")
+        self.btn_sadp.setObjectName("ribbonBtn")
+        self.btn_sadp.setFixedHeight(26)
+        self.btn_sadp.setToolTip("Descobrir câmeras Hikvision SADP, Dahua/Intelbras e ONVIF em Camada 2 (mesmo fora da faixa IP)")
+        self.btn_sadp.clicked.connect(self.open_cctv_discovery_dialog)
+        cctv_lay.addWidget(self.btn_sadp)
+
+        self.btn_camera_cfg = QPushButton("⚙️ Vídeo")
+        self.btn_camera_cfg.setObjectName("ribbonBtn")
+        self.btn_camera_cfg.setFixedHeight(26)
+        self.btn_camera_cfg.setToolTip("Configurar resolução de exibição, player preferido e latência de câmeras (RTSP)")
+        self.btn_camera_cfg.clicked.connect(self.open_camera_config_dialog)
+        cctv_lay.addWidget(self.btn_camera_cfg)
+
+        self.chk_onvif = QCheckBox("ONVIF")
+        self.chk_onvif.setChecked(True)
+        self.chk_onvif.setFixedHeight(26)
+        self.chk_onvif.setStyleSheet("font-weight: 600; font-size: 11.5px; padding: 0 3px;")
+        self.chk_onvif.setToolTip("Descobrir câmeras IP e gravadores NVR via ONVIF WS-Discovery e SADP L2 durante a varredura")
+        cctv_lay.addWidget(self.chk_onvif)
+        ribbon_layout.addWidget(grp_cctv)
+
+        # Group 3: AUDITORIA (Nmap, Segurança Dropdown: Watchdog, Guard, Snapshots, Traceroute, Doctor)
+        grp_sec, sec_lay = self._make_tool_group("AUDITORIA")
+        self.btn_nmap = QPushButton("🔍 Nmap")
+        self.btn_nmap.setObjectName("ribbonBtn")
+        self.btn_nmap.setFixedHeight(26)
+        self.btn_nmap.setToolTip("Abrir console de auditoria profunda com Nmap (Ctrl+N)")
+        self.btn_nmap.clicked.connect(self.action_open_nmap)
+        sec_lay.addWidget(self.btn_nmap)
+
+        self.btn_security_menu = QPushButton(f"🛡️ {tr('menu_security', 'Segurança')} ▾")
+        self.btn_security_menu.setObjectName("ribbonBtnMenu")
+        self.btn_security_menu.setFixedHeight(26)
+        self.btn_security_menu.setToolTip("Monitoramento Watchdog, Network Guard (ARP Spoofing), Snapshots Diff, Traceroute e Doctor")
+        self.btn_security_menu.clicked.connect(self.show_security_menu)
+        sec_lay.addWidget(self.btn_security_menu)
+        ribbon_layout.addWidget(grp_sec)
+
+        # Group 4: EXPORTAR (Relatório Dropdown)
+        grp_exp, exp_lay = self._make_tool_group("EXPORTAR")
+        self.btn_report = QPushButton("📑 Relatório ▾")
+        self.btn_report.setObjectName("ribbonBtnMenu")
+        self.btn_report.setFixedHeight(26)
+        self.btn_report.setToolTip("Gerar relatório executivo profissional em HTML/PDF, planilha CSV, JSON ou TXT")
+        self.btn_report.clicked.connect(self.show_report_menu)
+        exp_lay.addWidget(self.btn_report)
+        ribbon_layout.addWidget(grp_exp)
+
         ribbon_layout.addStretch()
 
-        # Real-time KPI Dashboard Badges
-        self.kpi_online = QLabel("● 0 Online")
-        self.kpi_online.setObjectName("kpiOnline")
-        self.kpi_online.setAlignment(Qt.AlignCenter)
-        self.kpi_online.setFixedHeight(24)
-        ribbon_layout.addWidget(self.kpi_online)
-
-        self.kpi_latency = QLabel("⚡ -- ms")
-        self.kpi_latency.setObjectName("kpiLatency")
-        self.kpi_latency.setAlignment(Qt.AlignCenter)
-        self.kpi_latency.setFixedHeight(24)
-        ribbon_layout.addWidget(self.kpi_latency)
-
-        self.kpi_services = QLabel("🛡️ 0 Serviços")
-        self.kpi_services.setObjectName("kpiServices")
-        self.kpi_services.setAlignment(Qt.AlignCenter)
-        self.kpi_services.setFixedHeight(24)
-        ribbon_layout.addWidget(self.kpi_services)
-
-        self.kpi_cves = QLabel("⚠️ 0 CVEs")
-        self.kpi_cves.setObjectName("kpiCves")
-        self.kpi_cves.setAlignment(Qt.AlignCenter)
-        self.kpi_cves.setFixedHeight(24)
-        self.kpi_cves.setStyleSheet(
-            "background-color: #fee2e2; color: #991b1b; font-weight: bold; font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid #fecaca;"
-        )
-        ribbon_layout.addWidget(self.kpi_cves)
+        # Right-anchored bottom panel toggle
+        self.btn_panel_toggle = QPushButton("📈 Monitor")
+        self.btn_panel_toggle.setObjectName("ribbonBtn")
+        self.btn_panel_toggle.setFixedHeight(26)
+        self.btn_panel_toggle.setCheckable(True)
+        self.btn_panel_toggle.setChecked(True)
+        self.btn_panel_toggle.setToolTip("Exibir ou ocultar o painel inferior de osciloscópio e detalhes (Ctrl+P)")
+        self.btn_panel_toggle.clicked.connect(self.toggle_bottom_panel)
+        ribbon_layout.addWidget(self.btn_panel_toggle)
 
         self.ribbon_scroll = QScrollArea()
         self.ribbon_scroll.setObjectName("ribbonScroll")
@@ -1143,7 +1078,7 @@ class MainWindow(QMainWindow):
         self.ribbon_scroll.setFrameShape(QFrame.NoFrame)
         self.ribbon_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.ribbon_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
-        self.ribbon_scroll.setFixedHeight(38)
+        self.ribbon_scroll.setFixedHeight(40)
         self.ribbon_scroll.setWidget(ribbon_bar)
         main_layout.addWidget(self.ribbon_scroll)
 
@@ -1156,6 +1091,59 @@ class MainWindow(QMainWindow):
         self.main_tabs.setObjectName("mainTabs")
         self.main_tabs.tabBar().setElideMode(Qt.ElideNone)
         self.main_tabs.tabBar().setExpanding(False)
+
+        # Tab Corner Bar: Tree Expand/Collapse + Live KPI Badges
+        self.tab_corner = QWidget()
+        self.tab_corner.setObjectName("tabCornerBar")
+        corner_lay = QHBoxLayout(self.tab_corner)
+        corner_lay.setContentsMargins(0, 2, 6, 2)
+        corner_lay.setSpacing(5)
+
+        self.btn_expand = QPushButton("⊞ Expandir")
+        self.btn_expand.setObjectName("ribbonBtnCompact")
+        self.btn_expand.setFixedHeight(23)
+        self.btn_expand.setToolTip("Expandir todos os serviços e recursos de todos os hosts [+] (Ctrl+E)")
+        self.btn_expand.clicked.connect(self.expand_all_results)
+        corner_lay.addWidget(self.btn_expand)
+
+        self.btn_collapse = QPushButton("⊟ Recolher")
+        self.btn_collapse.setObjectName("ribbonBtnCompact")
+        self.btn_collapse.setFixedHeight(23)
+        self.btn_collapse.setToolTip("Recolher todos os dispositivos [-] (Ctrl+R)")
+        self.btn_collapse.clicked.connect(self.collapse_all_results)
+        corner_lay.addWidget(self.btn_collapse)
+
+        sep_corner = QFrame()
+        sep_corner.setFrameShape(QFrame.VLine)
+        sep_corner.setFrameShadow(QFrame.Sunken)
+        sep_corner.setStyleSheet("color: #475569; margin: 2px 1px;")
+        corner_lay.addWidget(sep_corner)
+
+        self.kpi_online = QLabel("● 0 Online")
+        self.kpi_online.setObjectName("kpiOnline")
+        self.kpi_online.setAlignment(Qt.AlignCenter)
+        self.kpi_online.setFixedHeight(22)
+        corner_lay.addWidget(self.kpi_online)
+
+        self.kpi_latency = QLabel("⚡ -- ms")
+        self.kpi_latency.setObjectName("kpiLatency")
+        self.kpi_latency.setAlignment(Qt.AlignCenter)
+        self.kpi_latency.setFixedHeight(22)
+        corner_lay.addWidget(self.kpi_latency)
+
+        self.kpi_services = QLabel("🛡️ 0 Serviços")
+        self.kpi_services.setObjectName("kpiServices")
+        self.kpi_services.setAlignment(Qt.AlignCenter)
+        self.kpi_services.setFixedHeight(22)
+        corner_lay.addWidget(self.kpi_services)
+
+        self.kpi_cves = QLabel("⚠️ 0 CVEs")
+        self.kpi_cves.setObjectName("kpiCves")
+        self.kpi_cves.setAlignment(Qt.AlignCenter)
+        self.kpi_cves.setFixedHeight(22)
+        corner_lay.addWidget(self.kpi_cves)
+
+        self.main_tabs.setCornerWidget(self.tab_corner, Qt.TopRightCorner)
 
         # Tab 1: Resultados
         tab_results = QWidget()
@@ -1252,98 +1240,109 @@ class MainWindow(QMainWindow):
 
         # Panel content: Left = Oscilloscope, Right = Details Table & Actions
         content_box = QHBoxLayout()
-        content_box.setContentsMargins(8, 8, 8, 8)
-        content_box.setSpacing(10)
+        content_box.setContentsMargins(6, 6, 6, 6)
+        content_box.setSpacing(8)
 
         # Left: Live Ping Sparkline
         self.oscilloscope = LivePingOscilloscope()
-        self.oscilloscope.setMinimumHeight(110)
+        self.oscilloscope.setMinimumHeight(95)
         content_box.addWidget(self.oscilloscope, 5)
 
         # Right: Details Table + Actions
         right_box = QVBoxLayout()
-        right_box.setSpacing(6)
+        right_box.setSpacing(5)
 
         self.details_table = QTableWidget(0, 2)
         self.details_table.setHorizontalHeaderLabels(["Propriedade", "Valor Detalhado"])
         self.details_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.details_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.details_table.horizontalHeader().setFixedHeight(24)
         self.details_table.verticalHeader().setVisible(False)
+        self.details_table.verticalHeader().setDefaultSectionSize(22)
         self.details_table.setAlternatingRowColors(True)
         right_box.addWidget(self.details_table)
 
-        # Categorized action buttons organized into 2 clean rows
-        # Web category
+        # Categorized action buttons organized into 2 clean compact rows
         btn_open_http = QPushButton("🌐 HTTP")
         btn_open_http.setObjectName("btnActionWeb")
+        btn_open_http.setFixedHeight(26)
         btn_open_http.setToolTip("Abrir página Web HTTP do dispositivo no navegador padrão")
         btn_open_http.clicked.connect(self.action_open_http)
 
         btn_open_https = QPushButton("🔒 HTTPS")
         btn_open_https.setObjectName("btnActionWeb")
+        btn_open_https.setFixedHeight(26)
         btn_open_https.setToolTip("Abrir painel seguro HTTPS do dispositivo no navegador")
         btn_open_https.clicked.connect(self.action_open_https)
 
-        # Remote Access category
         btn_open_smb = QPushButton("📁 SMB")
         btn_open_smb.setObjectName("btnActionRemote")
+        btn_open_smb.setFixedHeight(26)
         btn_open_smb.setToolTip("Acessar compartilhamento de arquivos Windows / Samba da máquina")
         btn_open_smb.clicked.connect(self.action_open_smb)
 
         btn_rdp = QPushButton("🖥️ RDP")
         btn_rdp.setObjectName("btnActionRemote")
+        btn_rdp.setFixedHeight(26)
         btn_rdp.setToolTip("Conectar via Área de Trabalho Remota (Remmina / xfreerdp / mstsc)")
         btn_rdp.clicked.connect(self.action_open_rdp)
 
         btn_ssh = QPushButton("💻 SSH")
         btn_ssh.setObjectName("btnActionRemote")
+        btn_ssh.setFixedHeight(26)
         btn_ssh.setToolTip("Abrir console de terminal SSH remoto (Konsole / GNOME Terminal / CMD)")
         btn_ssh.clicked.connect(self.action_open_ssh)
 
         btn_wol = QPushButton("⚡ WoL")
         btn_wol.setObjectName("btnActionRemote")
+        btn_wol.setFixedHeight(26)
         btn_wol.setToolTip("Enviar Magic Packet Wake-on-LAN para ligar o computador pelo MAC")
         btn_wol.clicked.connect(self.action_open_wol)
 
-        # Diagnostic & Multimedia category
         btn_rtsp = QPushButton("🎬 RTSP")
         btn_rtsp.setObjectName("btnActionDiag")
+        btn_rtsp.setFixedHeight(26)
         btn_rtsp.setToolTip("Assistir transmissão de vídeo em tempo real da câmera (RTSP / ONVIF)")
         btn_rtsp.clicked.connect(self.action_open_rtsp)
 
         btn_cam_cfg_bottom = QPushButton("⚙️ Vídeo")
         btn_cam_cfg_bottom.setObjectName("btnActionDiag")
+        btn_cam_cfg_bottom.setFixedHeight(26)
         btn_cam_cfg_bottom.setToolTip("Configurar resolução de exibição e opções de reprodução de câmeras RTSP")
         btn_cam_cfg_bottom.clicked.connect(self.open_camera_config_dialog)
 
         btn_nmap_bottom = QPushButton("🔍 Nmap")
         btn_nmap_bottom.setObjectName("btnActionDiag")
+        btn_nmap_bottom.setFixedHeight(26)
         btn_nmap_bottom.setToolTip("Executar auditoria profunda de portas com Nmap neste host")
         btn_nmap_bottom.clicked.connect(self.action_open_nmap)
 
         btn_traceroute_bottom = QPushButton("🧭 Traceroute")
         btn_traceroute_bottom.setObjectName("btnActionDiag")
+        btn_traceroute_bottom.setFixedHeight(26)
         btn_traceroute_bottom.setToolTip("Rastrear rota visual (saltos TTL) até este dispositivo")
         btn_traceroute_bottom.clicked.connect(self.action_open_traceroute)
 
         btn_copy_ip = QPushButton("📋 Copiar IP")
         btn_copy_ip.setObjectName("btnActionDiag")
+        btn_copy_ip.setFixedHeight(26)
         btn_copy_ip.setToolTip("Copiar endereço IP para a área de transferência")
         btn_copy_ip.clicked.connect(self.action_copy_current_ip)
 
         # Row 1: Remote Access & Web
         actions_row1 = QHBoxLayout()
-        actions_row1.setSpacing(6)
+        actions_row1.setSpacing(5)
         actions_row1.addWidget(btn_open_http)
         actions_row1.addWidget(btn_open_https)
         actions_row1.addWidget(btn_open_smb)
         actions_row1.addWidget(btn_rdp)
         actions_row1.addWidget(btn_ssh)
+        actions_row1.addWidget(btn_wol)
+        actions_row1.addStretch()
 
         # Row 2: Diagnostics, Media & Utilities
         actions_row2 = QHBoxLayout()
-        actions_row2.setSpacing(6)
-        actions_row2.addWidget(btn_wol)
+        actions_row2.setSpacing(5)
         actions_row2.addWidget(btn_rtsp)
         actions_row2.addWidget(btn_cam_cfg_bottom)
         actions_row2.addWidget(btn_nmap_bottom)
@@ -1358,7 +1357,7 @@ class MainWindow(QMainWindow):
         panel_layout.addLayout(content_box)
 
         self.main_splitter.addWidget(self.bottom_panel)
-        self.main_splitter.setSizes([540, 220])
+        self.main_splitter.setSizes([415, 215])
 
         main_layout.addWidget(self.main_splitter)
 
@@ -1409,21 +1408,33 @@ class MainWindow(QMainWindow):
         tree.itemChanged.connect(lambda it, col, t=tree: self.on_tree_item_changed(t, it, col))
 
         tree.header().setSectionResizeMode(0, QHeaderView.Interactive)
-        tree.header().resizeSection(0, 68)
+        tree.header().resizeSection(0, 62)
         tree.header().setSectionResizeMode(1, QHeaderView.Interactive)
-        tree.header().resizeSection(1, 215)
+        tree.header().resizeSection(1, 185)
         tree.header().setSectionResizeMode(2, QHeaderView.Interactive)
-        tree.header().resizeSection(2, 165)
+        tree.header().resizeSection(2, 135)
         tree.header().setSectionResizeMode(3, QHeaderView.Interactive)
-        tree.header().resizeSection(3, 138)
+        tree.header().resizeSection(3, 122)
         tree.header().setSectionResizeMode(4, QHeaderView.Interactive)
-        tree.header().resizeSection(4, 185)
+        tree.header().resizeSection(4, 165)
         tree.header().setSectionResizeMode(5, QHeaderView.Interactive)
-        tree.header().resizeSection(5, 145)
+        tree.header().resizeSection(5, 136)
         tree.header().setSectionResizeMode(6, QHeaderView.Interactive)
-        tree.header().resizeSection(6, 92)
+        tree.header().resizeSection(6, 76)
         tree.header().setSectionResizeMode(7, QHeaderView.Stretch)
         return tree
+
+    def _make_tool_group(self, tag_text: str = ""):
+        grp = QFrame()
+        grp.setObjectName("toolGroup")
+        lay = QHBoxLayout(grp)
+        lay.setContentsMargins(4, 2, 4, 2)
+        lay.setSpacing(3)
+        if tag_text:
+            lbl = QLabel(tag_text)
+            lbl.setObjectName("toolGroupTag")
+            lay.addWidget(lbl)
+        return grp, lay
 
     def on_lang_combo_changed(self):
         code = self.combo_lang.currentData()
@@ -1522,8 +1533,10 @@ class MainWindow(QMainWindow):
             else:
                 self.btn_start.setText(f"▶  {tr('btn_scan')}")
 
-            self.lbl_from.setText(tr("lbl_ip_range"))
-            self.lbl_mask.setText(tr("lbl_mask"))
+            if hasattr(self, "lbl_from"):
+                self.lbl_from.setText(tr("lbl_ip_range"))
+            if hasattr(self, "lbl_mask"):
+                self.lbl_mask.setText(tr("lbl_mask"))
             self.txt_search.setPlaceholderText(f"🔍 {tr('filter_placeholder')}")
             self.btn_update.setText(tr("btn_update"))
             self.btn_expand.setText(tr("btn_expand_short", "⊞ Expandir"))
@@ -1532,6 +1545,8 @@ class MainWindow(QMainWindow):
             self.btn_nmap.setText(tr("btn_nmap"))
             self.btn_net_test.setText(tr("btn_net_test"))
             self.btn_report.setText(tr("report_menu"))
+            if hasattr(self, "btn_security_menu"):
+                self.btn_security_menu.setText(f"🛡️ {tr('menu_security', 'Segurança')} ▾")
             self.btn_panel_toggle.setText(tr("btn_panel_short", "📈 Monitor"))
             self.btn_theme.setText(tr("theme_light") if self.is_dark_mode else tr("theme_dark"))
 
@@ -1623,6 +1638,35 @@ class MainWindow(QMainWindow):
                 pass
             elif hasattr(self, "records"):
                 self.update_status_stats()
+
+    def _build_security_menu(self) -> QMenu:
+        menu = QMenu(self)
+        wd_active = bool(self.watchdog_worker and self.watchdog_worker.isRunning())
+        wd_state = "ON" if wd_active else "OFF"
+        act_wd = menu.addAction(f"🛡️  Watchdog ({wd_state}) — Monitoramento 24/7...")
+        act_wd.triggered.connect(self.open_watchdog_dialog)
+
+        act_guard = menu.addAction(f"🚨  {tr('menu_network_guard', 'Network Guard (Intrusos & ARP Spoofing)...')}")
+        act_guard.triggered.connect(self.open_network_guard_dialog)
+
+        act_snap = menu.addAction(f"📸  {tr('menu_snapshots', 'Snapshots & Comparador de Mudanças (Diff)...')}")
+        act_snap.triggered.connect(self.open_snapshot_diff_dialog)
+
+        menu.addSeparator()
+
+        act_tr = menu.addAction(f"🧭  {tr('menu_traceroute', 'Traceroute Visual (Rota TTL)...')}")
+        act_tr.triggered.connect(self.action_open_traceroute)
+
+        act_doc = menu.addAction(f"🩺  {tr('system_doctor')}")
+        act_doc.triggered.connect(self.open_system_doctor_dialog)
+        return menu
+
+    def show_security_menu(self):
+        menu = self._build_security_menu()
+        try:
+            menu.exec_(self.btn_security_menu.mapToGlobal(QPoint(0, self.btn_security_menu.height() + 2)))
+        finally:
+            menu.deleteLater()
 
     def show_report_menu(self):
         menu = QMenu(self)
@@ -1827,8 +1871,9 @@ class MainWindow(QMainWindow):
     def populate_mask_combo(self):
         self.combo_mask.blockSignals(True)
         self.combo_mask.clear()
-        for cidr, netmask, desc in self.COMMON_MASKS:
-            self.combo_mask.addItem(f"/{cidr} • {netmask} ({desc})", cidr)
+        for idx, (cidr, netmask, desc) in enumerate(self.COMMON_MASKS):
+            self.combo_mask.addItem(f"/{cidr} ({desc})", cidr)
+            self.combo_mask.setItemData(idx, f"/{cidr} • {netmask} ({desc})", Qt.ToolTipRole)
         self.combo_mask.blockSignals(False)
 
     def set_mask_cidr(self, cidr):
@@ -1851,8 +1896,10 @@ class MainWindow(QMainWindow):
                 fake_net = ipaddress.IPv4Network(f"0.0.0.0/{cidr_int}", strict=False)
                 mask_str = str(fake_net.netmask)
                 total_ips = max(0, fake_net.num_addresses - 2)
-                self.combo_mask.addItem(f"/{cidr_int} • {mask_str} ({total_ips} IPs)", cidr_int)
-                self.combo_mask.setCurrentIndex(self.combo_mask.count() - 1)
+                self.combo_mask.addItem(f"/{cidr_int} ({total_ips} IPs)", cidr_int)
+                new_idx = self.combo_mask.count() - 1
+                self.combo_mask.setItemData(new_idx, f"/{cidr_int} • {mask_str} ({total_ips} IPs)", Qt.ToolTipRole)
+                self.combo_mask.setCurrentIndex(new_idx)
             except Exception:
                 pass
         self.combo_mask.blockSignals(False)

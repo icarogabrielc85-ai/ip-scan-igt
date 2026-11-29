@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.12.8"
+APP_VERSION = "2.12.9"
 APP_RELEASE_DATE = "29/11/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.12.9",
+        "date": "29/11/2026",
+        "title": "Redesign UI/UX NOC Compacto & Organizado para Telas de Notebook (1366×768)",
+        "notes": [
+            "Reorganização visual completa da janela principal (`main.py` e `ui/ui_theme.py`) com zero overflow horizontal em resoluções `1366×768` (`ribbonScroll` sem barra horizontal).",
+            "Barra de ferramentas classificada em 4 grupos semânticos visuais (`REDE`, `CFTV`, `AUDITORIA` e `EXPORTAR`), consolidando Watchdog, Network Guard, Snapshots Diff, Traceroute e System Doctor no dropdown `🛡️ Segurança ▾`.",
+            "Cabeçalho superior reorganizado em pílulas visuais (`ifacePill` e `rangePill`), controles do sistema (`Tema`, `Idioma`, `Atualizar`) ancorados à direita, barra de expansão e badges KPI movidos para o canto direito das abas (`QTabWidget.setCornerWidget`) e `NetworkTopologyWidget` com barra rolável.",
+        ],
+    },
     {
         "version": "v2.12.8",
         "date": "29/11/2026",

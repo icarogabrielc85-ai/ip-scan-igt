@@ -1,10 +1,10 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.12.8 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.12.9 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.8_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.12.9_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
 **Data da Última Atualização:** 29/11/2026  
 
@@ -59,7 +59,7 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.12.8)"]
+        MW["MainWindow (IP Scan IGT v2.12.9)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
@@ -384,6 +384,11 @@ flowchart TD
 - **Motor Multi-Protocolo (`core/cctv_discovery_engine.py`):** Parsers `parse_sadp_xml`, `parse_dahua_packet`, `parse_onvif_probe_match` e `parse_l2_cctv_line`, verificação de sub-rede (`is_ip_in_subnet`), mesclagem por MAC e conversão direta para `HostRecord` (`cctv_device_to_host_record`).
 - **Interface Dedicada & Scan Integrado (`ui/cctv_discovery_dialog.py`, `main.py`):** Botão `🎥 SADP / L2` no ribbon principal com seletor de placa, filtro `Somente Fora da Faixa IP`, envio em 1 clique para a tabela principal, cópia de URL RTSP/CSV e injeção automática de câmeras descobertas em L2 no `ScanWorker`.
 
+### 4.23. Redesign UI/UX NOC Compacto para Notebooks `1366×768` (v2.12.9)
+- **Hierarquia Visual & Zero Overflow Horizontal:** Cabeçalho superior em pílulas (`ifacePill` e `rangePill`), controles de sistema (`Tema`, `Idioma`, `Atualizar`) ancorados à direita, e faixa de ferramentas classificada em 4 grupos (`REDE`, `CFTV`, `AUDITORIA` e `EXPORTAR`) que cabem integralmente em `1366px` sem rolagem horizontal (`ribbonScroll`).
+- **Menu Unificado de Segurança & Canto das Abas:** Consolidação de `Watchdog`, `Network Guard`, `Snapshots Diff`, `Traceroute` e `System Doctor` no dropdown `🛡️ Segurança ▾` (`show_security_menu`), e deslocamento dos controles `⊞ Expandir / ⊟ Recolher` e badges KPI (`Online`, `ms`, `Serviços`, `CVEs`) para o `QTabWidget.setCornerWidget`.
+- **Compatibilidade Real com 1366×768:** Toolbar de [`NetworkTopologyWidget`](../ui/topology_widget.py) encapsulada em `QScrollArea` horizontal, corrigindo a largura mínima herdada que antes travava a janela principal em `1887px`.
+
 ---
 
 ## 5. UI/UX Design System e Regras de Interface
@@ -438,4 +443,4 @@ flowchart TD
 - **`Ctrl + Q`**: Sair do Aplicativo
 
 ---
-*Blueprint oficial v2.12.8 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+*Blueprint oficial v2.12.9 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

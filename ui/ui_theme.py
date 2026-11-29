@@ -45,14 +45,50 @@ QWidget {
 QFrame#topBar {
     background-color: #111827;
     border-bottom: 1px solid #1f2937;
-    padding: 6px 12px;
+    padding: 4px 10px;
 }
 
 /* Tier 2 Ribbon Toolbar */
 QFrame#ribbonBar {
-    background-color: #162032;
+    background-color: #141c2b;
     border-bottom: 1px solid #1f2937;
-    padding: 4px 12px;
+    padding: 3px 8px;
+}
+
+/* Top Bar Input Pills */
+QFrame#ifacePill, QFrame#rangePill {
+    background-color: #1a2436;
+    border: 1px solid #2b3a4f;
+    border-radius: 6px;
+}
+
+QFrame#rangePill QLineEdit#txtStartIp, QFrame#rangePill QLineEdit#txtEndIp {
+    background-color: #0f172a;
+    border: 1px solid #2b3a4f;
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 12px;
+}
+
+/* Classified Tool Groups */
+QFrame#toolGroup {
+    background-color: #0f172a;
+    border: 1px solid #233044;
+    border-radius: 7px;
+}
+
+QLabel#toolGroupTag {
+    color: #64748b;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    padding: 0 3px;
+    border: none;
+    background: transparent;
+}
+
+QWidget#tabCornerBar {
+    background: transparent;
 }
 
 /* Bottom Collapsible Panel */
@@ -157,8 +193,8 @@ QPushButton#btnStart {
     border-radius: 6px;
     color: #ffffff;
     font-weight: bold;
-    font-size: 13px;
-    padding: 7px 18px;
+    font-size: 12.5px;
+    padding: 5px 14px;
 }
 
 QPushButton#btnStart:hover {
@@ -176,8 +212,8 @@ QPushButton#btnStop {
     border-radius: 6px;
     color: #ffffff;
     font-weight: bold;
-    font-size: 13px;
-    padding: 7px 18px;
+    font-size: 12.5px;
+    padding: 5px 14px;
 }
 
 QPushButton#btnStop:hover {
@@ -192,9 +228,10 @@ QPushButton#btnStop:pressed {
 QPushButton#btnSubnet {
     background-color: #0284c7;
     border: 1px solid #38bdf8;
-    border-radius: 6px;
+    border-radius: 5px;
     color: #ffffff;
     font-weight: bold;
+    padding: 0px;
 }
 
 QPushButton#btnSubnet:hover {
@@ -208,8 +245,8 @@ QPushButton#btnUpdate {
     border-radius: 6px;
     color: #ffffff;
     font-weight: bold;
-    font-size: 12px;
-    padding: 6px 14px;
+    font-size: 11.5px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnUpdate:hover {
@@ -231,8 +268,8 @@ QPushButton#ribbonBtn {
     background-color: #1e293b;
     border: 1px solid #334155;
     border-radius: 5px;
-    padding: 3px 8px;
-    font-size: 12px;
+    padding: 2px 6px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #cbd5e1;
     min-height: 22px;
@@ -250,6 +287,40 @@ QPushButton#ribbonBtn:checked {
     color: #ffffff;
 }
 
+QPushButton#ribbonBtnMenu {
+    background-color: #172554;
+    border: 1px solid #2563eb;
+    border-radius: 5px;
+    padding: 2px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #dbeafe;
+    min-height: 22px;
+}
+
+QPushButton#ribbonBtnMenu:hover {
+    background-color: #1d4ed8;
+    border-color: #60a5fa;
+    color: #ffffff;
+}
+
+QPushButton#ribbonBtnCompact {
+    background-color: #162032;
+    border: 1px solid #2b3a4f;
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #94a3b8;
+    min-height: 20px;
+}
+
+QPushButton#ribbonBtnCompact:hover {
+    background-color: #243247;
+    border-color: #38bdf8;
+    color: #f8fafc;
+}
+
 /* Inspector Action Buttons - Group Color Coding */
 QPushButton#btnActionWeb {
     background-color: #0c4a6e;
@@ -257,7 +328,8 @@ QPushButton#btnActionWeb {
     color: #e0f2fe;
     border-radius: 5px;
     font-weight: 600;
-    padding: 5px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionWeb:hover {
     background-color: #0284c7;
@@ -270,7 +342,8 @@ QPushButton#btnActionRemote {
     color: #ede9fe;
     border-radius: 5px;
     font-weight: 600;
-    padding: 5px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionRemote:hover {
     background-color: #7c3aed;
@@ -283,7 +356,8 @@ QPushButton#btnActionDiag {
     color: #f1f5f9;
     border-radius: 5px;
     font-weight: 600;
-    padding: 5px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionDiag:hover {
     background-color: #334155;
@@ -341,11 +415,22 @@ QLabel#kpiServices {
     background-color: #451a03;
     color: #fbbf24;
     border: 1px solid #d97706;
-    border-radius: 12px;
-    padding: 2px 10px;
+    border-radius: 11px;
+    padding: 1px 8px;
     font-weight: bold;
     font-size: 11px;
-    min-height: 20px;
+    min-height: 18px;
+}
+
+QLabel#kpiCves {
+    background-color: #450a0a;
+    color: #fca5a5;
+    border: 1px solid #dc2626;
+    border-radius: 11px;
+    padding: 1px 8px;
+    font-weight: bold;
+    font-size: 11px;
+    min-height: 18px;
 }
 
 /* Device Tree & Tables */
@@ -412,13 +497,13 @@ QTabWidget::pane {
 QTabBar::tab {
     background-color: #162032;
     color: #94a3b8;
-    padding: 6px 14px;
+    padding: 5px 12px;
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
     margin-right: 3px;
     font-weight: bold;
-    font-size: 13px;
-    min-width: 90px;
+    font-size: 12px;
+    min-width: 80px;
 }
 
 QTabBar::tab:selected {
@@ -574,14 +659,50 @@ QWidget {
 QFrame#topBar {
     background-color: #d2d2d2;
     border-bottom: 1px solid #b4b4b4;
-    padding: 5px 10px;
+    padding: 4px 10px;
 }
 
 /* Tier 2 Ribbon Toolbar */
 QFrame#ribbonBar {
     background-color: #d8d8d8;
     border-bottom: 1px solid #b4b4b4;
-    padding: 4px 10px;
+    padding: 3px 8px;
+}
+
+/* Top Bar Input Pills */
+QFrame#ifacePill, QFrame#rangePill {
+    background-color: #c8c8c8;
+    border: 1px solid #a8a8a8;
+    border-radius: 6px;
+}
+
+QFrame#rangePill QLineEdit#txtStartIp, QFrame#rangePill QLineEdit#txtEndIp {
+    background-color: #f0f0f0;
+    border: 1px solid #a8a8a8;
+    border-radius: 4px;
+    padding: 1px 4px;
+    font-size: 12px;
+}
+
+/* Classified Tool Groups */
+QFrame#toolGroup {
+    background-color: #e2e2e2;
+    border: 1px solid #b6b6b6;
+    border-radius: 7px;
+}
+
+QLabel#toolGroupTag {
+    color: #475569;
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 0.7px;
+    padding: 0 3px;
+    border: none;
+    background: transparent;
+}
+
+QWidget#tabCornerBar {
+    background: transparent;
 }
 
 /* Bottom Collapsible Panel */
@@ -725,6 +846,7 @@ QPushButton#btnSubnet {
     color: #ffffff;
     font-weight: bold;
     font-size: 12px;
+    padding: 0px;
 }
 
 QPushButton#btnSubnet:hover {
@@ -738,8 +860,8 @@ QPushButton#btnUpdate {
     border-radius: 5px;
     color: #ffffff;
     font-weight: bold;
-    font-size: 12px;
-    padding: 5px 12px;
+    font-size: 11.5px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnUpdate:hover {
@@ -757,11 +879,11 @@ QScrollArea#ribbonScroll > QWidget > QWidget {
 }
 
 QPushButton#ribbonBtn {
-    background-color: #e2e2e2;
-    border: 1px solid #a8a8a8;
+    background-color: #e6e6e6;
+    border: 1px solid #b0b0b0;
     border-radius: 4px;
-    padding: 3px 8px;
-    font-size: 12px;
+    padding: 2px 6px;
+    font-size: 11.5px;
     font-weight: 600;
     color: #1e242b;
     min-height: 22px;
@@ -778,6 +900,40 @@ QPushButton#ribbonBtn:checked {
     color: #164e78;
 }
 
+QPushButton#ribbonBtnMenu {
+    background-color: #d6e3ef;
+    border: 1px solid #8eb4d9;
+    border-radius: 4px;
+    padding: 2px 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #164e78;
+    min-height: 22px;
+}
+
+QPushButton#ribbonBtnMenu:hover {
+    background-color: #2b6595;
+    border-color: #1d4f7a;
+    color: #ffffff;
+}
+
+QPushButton#ribbonBtnCompact {
+    background-color: #dcdcdc;
+    border: 1px solid #a8a8a8;
+    border-radius: 4px;
+    padding: 1px 7px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #2c333a;
+    min-height: 20px;
+}
+
+QPushButton#ribbonBtnCompact:hover {
+    background-color: #c8d6e3;
+    border-color: #2b6595;
+    color: #164e78;
+}
+
 /* Inspector Action Buttons - Group Color Coding */
 QPushButton#btnActionWeb {
     background-color: #d8e6f3;
@@ -785,7 +941,8 @@ QPushButton#btnActionWeb {
     color: #164e78;
     border-radius: 4px;
     font-weight: 600;
-    padding: 4px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionWeb:hover {
     background-color: #2b6595;
@@ -798,7 +955,8 @@ QPushButton#btnActionRemote {
     color: #4c1d95;
     border-radius: 4px;
     font-weight: 600;
-    padding: 4px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionRemote:hover {
     background-color: #6d28d9;
@@ -811,7 +969,8 @@ QPushButton#btnActionDiag {
     color: #1e242b;
     border-radius: 4px;
     font-weight: 600;
-    padding: 4px 10px;
+    font-size: 11.5px;
+    padding: 3px 8px;
 }
 QPushButton#btnActionDiag:hover {
     background-color: #cccccc;
@@ -869,7 +1028,18 @@ QLabel#kpiServices {
     color: #7c4a08;
     border: 1px solid #cbb17a;
     border-radius: 11px;
-    padding: 2px 8px;
+    padding: 1px 8px;
+    font-weight: bold;
+    font-size: 11px;
+    min-height: 18px;
+}
+
+QLabel#kpiCves {
+    background-color: #fee2e2;
+    color: #991b1b;
+    border: 1px solid #f87171;
+    border-radius: 11px;
+    padding: 1px 8px;
     font-weight: bold;
     font-size: 11px;
     min-height: 18px;
@@ -925,15 +1095,15 @@ QTabWidget::pane {
 QTabBar::tab {
     background-color: #cecece;
     color: #3b424a;
-    padding: 6px 14px;
+    padding: 5px 12px;
     border-top-left-radius: 5px;
     border-top-right-radius: 5px;
     margin-right: 3px;
     font-weight: bold;
-    font-size: 13px;
+    font-size: 12px;
     border: 1px solid #a8a8a8;
     border-bottom: none;
-    min-width: 90px;
+    min-width: 80px;
 }
 
 QTabBar::tab:selected {

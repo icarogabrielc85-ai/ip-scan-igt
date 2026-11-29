@@ -35,6 +35,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -412,8 +413,8 @@ class NetworkTopologyWidget(QWidget):
         ctrl_frame = QFrame()
         ctrl_frame.setObjectName("topologyToolbar")
         ctrl_layout = QHBoxLayout(ctrl_frame)
-        ctrl_layout.setContentsMargins(8, 4, 8, 4)
-        ctrl_layout.setSpacing(6)
+        ctrl_layout.setContentsMargins(6, 3, 6, 3)
+        ctrl_layout.setSpacing(5)
 
         self.lbl_topo_info = QLabel("🗺️ Topologia: Gateway Padrão ➔ Ativos Descobertos")
         self.lbl_topo_info.setStyleSheet("font-weight: bold; font-size: 12px;")
@@ -427,6 +428,10 @@ class NetworkTopologyWidget(QWidget):
 
         self.combo_layout = QComboBox()
         self.combo_layout.setFixedHeight(28)
+        self.combo_layout.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_layout.setMinimumContentsLength(12)
+        self.combo_layout.setFixedWidth(160)
+        self.combo_layout.view().setMinimumWidth(230)
         self.combo_layout.addItem(tr("topo_layout_radial", "🌟 Radial Concêntrico (NOC)"), "radial")
         self.combo_layout.addItem(tr("topo_layout_tiered", "🏛️ Hierárquico em Camadas"), "tiered")
         self.combo_layout.currentIndexChanged.connect(self.rebuild_topology)
@@ -434,6 +439,10 @@ class NetworkTopologyWidget(QWidget):
 
         self.combo_filter = QComboBox()
         self.combo_filter.setFixedHeight(28)
+        self.combo_filter.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo_filter.setMinimumContentsLength(12)
+        self.combo_filter.setFixedWidth(160)
+        self.combo_filter.view().setMinimumWidth(230)
         self.combo_filter.addItem(tr("topo_filter_all", "🔍 Todos os Nós"), "all")
         self.combo_filter.addItem(tr("topo_filter_infra", "🖧 Infraestrutura & Servidores"), "infra")
         self.combo_filter.addItem(tr("topo_filter_cameras", "📹 Câmeras & NVRs (ONVIF)"), "cameras")
@@ -452,7 +461,7 @@ class NetworkTopologyWidget(QWidget):
         self.slider_spacing.setSingleStep(5)
         self.slider_spacing.setPageStep(15)
         self.slider_spacing.setValue(100)
-        self.slider_spacing.setFixedWidth(125)
+        self.slider_spacing.setFixedWidth(90)
         self.slider_spacing.setFixedHeight(26)
         self.slider_spacing.setToolTip(
             tr(
@@ -499,7 +508,14 @@ class NetworkTopologyWidget(QWidget):
         self.btn_export_png.clicked.connect(self.export_topology_png)
         ctrl_layout.addWidget(self.btn_export_png)
 
-        layout.addWidget(ctrl_frame)
+        ctrl_scroll = QScrollArea()
+        ctrl_scroll.setWidgetResizable(True)
+        ctrl_scroll.setFrameShape(QFrame.NoFrame)
+        ctrl_scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        ctrl_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        ctrl_scroll.setFixedHeight(40)
+        ctrl_scroll.setWidget(ctrl_frame)
+        layout.addWidget(ctrl_scroll)
 
         # Canvas QGraphicsView
         self.scene = QGraphicsScene(self)
@@ -515,6 +531,7 @@ class NetworkTopologyWidget(QWidget):
             )
         )
         self.lbl_legend.setAlignment(Qt.AlignCenter)
+        self.lbl_legend.setWordWrap(True)
         self.lbl_legend.setStyleSheet("font-size: 11px; padding: 3px;")
         layout.addWidget(self.lbl_legend)
 
