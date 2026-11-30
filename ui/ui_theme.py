@@ -45,14 +45,14 @@ QWidget {
 QFrame#topBar {
     background-color: #111827;
     border-bottom: 1px solid #1f2937;
-    padding: 4px 10px;
+    padding: 3px 4px;
 }
 
 /* Tier 2 Ribbon Toolbar */
 QFrame#ribbonBar {
     background-color: #141c2b;
     border-bottom: 1px solid #1f2937;
-    padding: 3px 8px;
+    padding: 2px 4px;
 }
 
 /* Top Bar Input Pills */
@@ -194,7 +194,7 @@ QPushButton#btnStart {
     color: #ffffff;
     font-weight: bold;
     font-size: 12.5px;
-    padding: 5px 14px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnStart:hover {
@@ -213,7 +213,7 @@ QPushButton#btnStop {
     color: #ffffff;
     font-weight: bold;
     font-size: 12.5px;
-    padding: 5px 14px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnStop:hover {
@@ -246,7 +246,7 @@ QPushButton#btnUpdate {
     color: #ffffff;
     font-weight: bold;
     font-size: 11.5px;
-    padding: 4px 10px;
+    padding: 3px 8px;
 }
 
 QPushButton#btnUpdate:hover {
@@ -268,8 +268,8 @@ QPushButton#ribbonBtn {
     background-color: #1e293b;
     border: 1px solid #334155;
     border-radius: 5px;
-    padding: 2px 6px;
-    font-size: 11.5px;
+    padding: 2px 5px;
+    font-size: 11px;
     font-weight: 600;
     color: #cbd5e1;
     min-height: 22px;
@@ -291,8 +291,8 @@ QPushButton#ribbonBtnMenu {
     background-color: #172554;
     border: 1px solid #2563eb;
     border-radius: 5px;
-    padding: 2px 6px;
-    font-size: 11.5px;
+    padding: 2px 5px;
+    font-size: 11px;
     font-weight: 600;
     color: #dbeafe;
     min-height: 22px;
@@ -659,14 +659,14 @@ QWidget {
 QFrame#topBar {
     background-color: #d2d2d2;
     border-bottom: 1px solid #b4b4b4;
-    padding: 4px 10px;
+    padding: 3px 4px;
 }
 
 /* Tier 2 Ribbon Toolbar */
 QFrame#ribbonBar {
     background-color: #d8d8d8;
     border-bottom: 1px solid #b4b4b4;
-    padding: 3px 8px;
+    padding: 2px 4px;
 }
 
 /* Top Bar Input Pills */
@@ -809,7 +809,7 @@ QPushButton#btnStart {
     color: #ffffff;
     font-weight: bold;
     font-size: 13px;
-    padding: 5px 14px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnStart:hover {
@@ -827,7 +827,7 @@ QPushButton#btnStop {
     color: #ffffff;
     font-weight: bold;
     font-size: 13px;
-    padding: 5px 14px;
+    padding: 4px 10px;
 }
 
 QPushButton#btnStop:hover {
@@ -861,7 +861,7 @@ QPushButton#btnUpdate {
     color: #ffffff;
     font-weight: bold;
     font-size: 11.5px;
-    padding: 4px 10px;
+    padding: 3px 8px;
 }
 
 QPushButton#btnUpdate:hover {
@@ -882,8 +882,8 @@ QPushButton#ribbonBtn {
     background-color: #e6e6e6;
     border: 1px solid #b0b0b0;
     border-radius: 4px;
-    padding: 2px 6px;
-    font-size: 11.5px;
+    padding: 2px 5px;
+    font-size: 11px;
     font-weight: 600;
     color: #1e242b;
     min-height: 22px;
@@ -904,8 +904,8 @@ QPushButton#ribbonBtnMenu {
     background-color: #d6e3ef;
     border: 1px solid #8eb4d9;
     border-radius: 4px;
-    padding: 2px 6px;
-    font-size: 11.5px;
+    padding: 2px 5px;
+    font-size: 11px;
     font-weight: 600;
     color: #164e78;
     min-height: 22px;

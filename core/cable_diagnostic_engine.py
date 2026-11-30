@@ -514,6 +514,14 @@ def diagnose_nic_cable(interface_name: str, gateway_ip: str = "", run_hardware_t
             res.pair_d_status = "Não utilizado no modo 100BASE-TX"
             res.cable_category = "Cat 5 (100 Mbps)"
             res.overall_condition = "Operacional em 100 Mbps"
+    elif res.speed_mbps <= 0:
+        res.pairs_status = "🔵 Link Ativo (Interface Virtual ou Driver sem Telemetria de Velocidade)"
+        res.pair_a_status = "Link UP (Velocidade física não reportada pelo driver/NIC virtual)"
+        res.pair_b_status = "Link UP (Velocidade física não reportada pelo driver/NIC virtual)"
+        res.pair_c_status = "Indisponível (Sem telemetria PHY)"
+        res.pair_d_status = "Indisponível (Sem telemetria PHY)"
+        res.cable_category = "Ethernet / Interface Virtual (Velocidade N/D)"
+        res.overall_condition = "Conectado (Link UP sem velocidade física exposta pelo driver)"
     else:
         res.pairs_status = "🔴 Degradação Severa de Sinal (Modo 10 Mbps)"
         res.pair_a_status = "Sinal Degradado"

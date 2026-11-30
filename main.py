@@ -802,8 +802,8 @@ class MainWindow(QMainWindow):
         top_bar.setObjectName("topBar")
         self.top_bar = top_bar
         top_layout = QHBoxLayout(top_bar)
-        top_layout.setContentsMargins(6, 4, 6, 4)
-        top_layout.setSpacing(5)
+        top_layout.setContentsMargins(4, 3, 4, 3)
+        top_layout.setSpacing(4)
 
         # Brand logo + Program Name + Version Tag
         brand_frame = QFrame()
@@ -845,7 +845,7 @@ class MainWindow(QMainWindow):
         self.btn_start = QPushButton("▶  Verificar")
         self.btn_start.setObjectName("btnStart")
         self.btn_start.setMinimumHeight(30)
-        self.btn_start.setMinimumWidth(98)
+        self.btn_start.setMinimumWidth(90)
         self.btn_start.clicked.connect(self.toggle_scan)
         top_layout.addWidget(self.btn_start)
 
@@ -863,7 +863,7 @@ class MainWindow(QMainWindow):
         self.combo_iface.setFixedHeight(26)
         self.combo_iface.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo_iface.setMinimumContentsLength(10)
-        self.combo_iface.setFixedWidth(182)
+        self.combo_iface.setFixedWidth(164)
         self.combo_iface.view().setMinimumWidth(260)
         self.combo_iface.setToolTip("Placa de rede ativa (Ethernet, USB, Wi-Fi, VPN)")
         self.combo_iface.activated.connect(self.on_interface_combo_changed)
@@ -873,7 +873,7 @@ class MainWindow(QMainWindow):
         self.btn_subnet = QPushButton("🖧")
         self.btn_subnet.setObjectName("btnSubnet")
         self.btn_subnet.setFixedHeight(26)
-        self.btn_subnet.setFixedWidth(32)
+        self.btn_subnet.setFixedWidth(28)
         self.btn_subnet.setToolTip("Menu rápido de placas de rede, recarregar e gerenciar interfaces")
         self.btn_subnet.clicked.connect(self.show_interface_menu)
         iface_lay.addWidget(self.btn_subnet)
@@ -888,7 +888,7 @@ class MainWindow(QMainWindow):
 
         self.txt_start_ip = QLineEdit(self.local_info.get("start_ip", "192.168.1.1"))
         self.txt_start_ip.setObjectName("txtStartIp")
-        self.txt_start_ip.setFixedWidth(124)
+        self.txt_start_ip.setFixedWidth(114)
         self.txt_start_ip.setFixedHeight(26)
         self.txt_start_ip.setAlignment(Qt.AlignCenter)
         self.txt_start_ip.setToolTip("Endereço IP inicial da faixa de varredura (suporta CIDR ex: 192.168.1.0/24)")
@@ -900,7 +900,7 @@ class MainWindow(QMainWindow):
 
         self.txt_end_ip = QLineEdit(self.local_info.get("end_ip", "192.168.1.254"))
         self.txt_end_ip.setObjectName("txtEndIp")
-        self.txt_end_ip.setFixedWidth(124)
+        self.txt_end_ip.setFixedWidth(114)
         self.txt_end_ip.setFixedHeight(26)
         self.txt_end_ip.setAlignment(Qt.AlignCenter)
         self.txt_end_ip.setToolTip("Endereço IP final da faixa de varredura")
@@ -909,7 +909,7 @@ class MainWindow(QMainWindow):
         self.combo_mask = QComboBox()
         self.combo_mask.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo_mask.setMinimumContentsLength(6)
-        self.combo_mask.setFixedWidth(114)
+        self.combo_mask.setFixedWidth(100)
         self.combo_mask.setFixedHeight(26)
         self.combo_mask.view().setMinimumWidth(220)
         self.combo_mask.setToolTip("Máscara de sub-rede / Prefixo CIDR da rede")
@@ -929,7 +929,7 @@ class MainWindow(QMainWindow):
         self.txt_search.setPlaceholderText("🔍 Filtrar...")
         self.txt_search.setClearButtonEnabled(True)
         self.txt_search.setFixedHeight(26)
-        self.txt_search.setMinimumWidth(90)
+        self.txt_search.setMinimumWidth(72)
         self.txt_search.setToolTip("Filtrar dispositivos por nome, IP, MAC ou fabricante")
         self.txt_search.textChanged.connect(self.filter_current_tree)
         top_layout.addWidget(self.txt_search, 1)
@@ -947,7 +947,7 @@ class MainWindow(QMainWindow):
         self.combo_lang.setFixedHeight(26)
         self.combo_lang.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo_lang.setMinimumContentsLength(5)
-        self.combo_lang.setFixedWidth(118)
+        self.combo_lang.setFixedWidth(104)
         self.combo_lang.view().setMinimumWidth(160)
         self.combo_lang.setToolTip("Alterar idioma da aplicação (Change application language)")
         for code, lang_info in SUPPORTED_LANGUAGES.items():
@@ -961,7 +961,7 @@ class MainWindow(QMainWindow):
         self.btn_update = QPushButton("🔄 Atualizar")
         self.btn_update.setObjectName("btnUpdate")
         self.btn_update.setFixedHeight(26)
-        self.btn_update.setMinimumWidth(78)
+        self.btn_update.setMinimumWidth(72)
         self.btn_update.setToolTip("Verificar e aplicar atualizações do repositório em 1 clique")
         self.btn_update.clicked.connect(self.check_and_apply_update)
         top_layout.addWidget(self.btn_update)
@@ -975,8 +975,8 @@ class MainWindow(QMainWindow):
         ribbon_bar.setObjectName("ribbonBar")
         self.ribbon_bar = ribbon_bar
         ribbon_layout = QHBoxLayout(ribbon_bar)
-        ribbon_layout.setContentsMargins(8, 3, 8, 3)
-        ribbon_layout.setSpacing(6)
+        ribbon_layout.setContentsMargins(4, 2, 4, 2)
+        ribbon_layout.setSpacing(4)
 
         # Group 1: REDE (Wi-Fi, Cable Test, Switch Port, Internet/DNS)
         grp_net, net_lay = self._make_tool_group("REDE")
@@ -1428,8 +1428,8 @@ class MainWindow(QMainWindow):
         grp = QFrame()
         grp.setObjectName("toolGroup")
         lay = QHBoxLayout(grp)
-        lay.setContentsMargins(4, 2, 4, 2)
-        lay.setSpacing(3)
+        lay.setContentsMargins(3, 2, 3, 2)
+        lay.setSpacing(2)
         if tag_text:
             lbl = QLabel(tag_text)
             lbl.setObjectName("toolGroupTag")

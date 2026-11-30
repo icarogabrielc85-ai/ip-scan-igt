@@ -66,7 +66,17 @@ def run_tests():
         assert isinstance(res, CableDiagResult)
         assert res.interface_name == active_iface
         assert res.link_up is True, f"Link físico da placa {active_iface} deve estar UP"
-        assert res.speed_mbps > 0, f"Velocidade esperada > 0 Mbps, obteve {res.speed_mbps}"
+        kernel_speed_pos = False
+        try:
+            with open(f"/sys/class/net/{active_iface}/speed", "r", encoding="utf-8") as f:
+                raw_sp = f.read().strip()
+            kernel_speed_pos = raw_sp.isdigit() and int(raw_sp) > 0
+        except Exception:
+            pass
+        if kernel_speed_pos:
+            assert res.speed_mbps > 0, f"Velocidade esperada > 0 Mbps, obteve {res.speed_mbps}"
+        else:
+            assert res.speed_mbps >= 0, f"Velocidade esperada >= 0 Mbps em NIC virtual, obteve {res.speed_mbps}"
         assert res.cable_length_m >= 0.0
         print(f" -> Diagnóstico: {res.format_summary()} OK.")
     else:

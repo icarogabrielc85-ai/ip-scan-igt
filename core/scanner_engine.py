@@ -655,6 +655,14 @@ def _get_linux_ioctl_interfaces(gw_map: Dict[str, str], primary_ip: str, hostnam
                 continue
     except Exception:
         pass
+    ifaces.sort(
+        key=lambda x: (
+            not x.get("_is_primary", False),
+            not x.get("is_default", False),
+            x.get("_is_virtual", False),
+            x.get("name", ""),
+        )
+    )
     return ifaces
 
 
