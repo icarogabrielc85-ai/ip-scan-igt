@@ -12,6 +12,7 @@ Validates:
 8. Support for typing CIDR notation (e.g. 192.168.10.0/24) into the Start IP field.
 9. NetworkInterfaceDialog clean loading without parameter mismatch.
 """
+import ipaddress
 import os
 import sys
 import unittest.mock as mock
@@ -108,9 +109,18 @@ def run_tests():
     assert win.txt_end_ip.text() == live_info["end_ip"]
     assert str(win.combo_mask.currentData()) == str(live_info["cidr"])
 
-    # Modifica Start IP para outra sub-rede -> End IP deve atualizar automaticamente
+    # Modifica Start IP para outra sub-rede -> End IP deve atualizar automaticamente conforme a máscara ativa
+    active_cidr = int(win.combo_mask.currentData() or 24)
+    expected_net = ipaddress.IPv4Network(f"10.20.30.1/{active_cidr}", strict=False)
+    expected_end = (
+        str(expected_net.broadcast_address - 1)
+        if expected_net.num_addresses > 2
+        else str(expected_net.broadcast_address)
+    )
     win.txt_start_ip.setText("10.20.30.1")
-    assert win.txt_end_ip.text() == "10.20.30.254"
+    assert win.txt_end_ip.text() == expected_end, (
+        f"Esperado {expected_end} para /{active_cidr}, obteve {win.txt_end_ip.text()}"
+    )
 
     # Digita notação CIDR diretamente (ex: 172.16.10.0/24)
     win.txt_start_ip.setText("172.16.10.0/24")
