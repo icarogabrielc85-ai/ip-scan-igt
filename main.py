@@ -706,6 +706,10 @@ class MainWindow(QMainWindow):
         self.act_cctv_l2.triggered.connect(self.open_cctv_discovery_dialog)
         self.menu_tools.addAction(self.act_cctv_l2)
 
+        self.act_ie_config = QAction("🌐 Configurador IE / Edge (Câmeras)...", self)
+        self.act_ie_config.triggered.connect(self.open_ie_camera_config_dialog)
+        self.menu_tools.addAction(self.act_ie_config)
+
         # 4. Segurança & Auditoria (Nmap, Network Guard, Watchdog, Snapshots)
         self.menu_security = menu_bar.addMenu(tr("menu_security", "Segurança"))
         self.act_nmap = QAction(tr("nmap_scan"), self)
@@ -1024,6 +1028,13 @@ class MainWindow(QMainWindow):
         self.btn_camera_cfg.setToolTip("Configurar resolução de exibição, player preferido e latência de câmeras (RTSP)")
         self.btn_camera_cfg.clicked.connect(self.open_camera_config_dialog)
         cctv_lay.addWidget(self.btn_camera_cfg)
+
+        self.btn_ie_mode = QPushButton("🌐 Modo IE")
+        self.btn_ie_mode.setObjectName("ribbonBtn")
+        self.btn_ie_mode.setFixedHeight(26)
+        self.btn_ie_mode.setToolTip("Configurar Internet Explorer / Edge (Modo IE), ActiveX e Sites Confiáveis para câmeras e DVRs")
+        self.btn_ie_mode.clicked.connect(self.open_ie_camera_config_dialog)
+        cctv_lay.addWidget(self.btn_ie_mode)
 
         self.chk_onvif = QCheckBox("ONVIF")
         self.chk_onvif.setChecked(True)
@@ -3473,6 +3484,29 @@ class MainWindow(QMainWindow):
         finally:
             dlg.deleteLater()
 
+    def open_ie_camera_config_dialog(self):
+        from ui.ie_camera_config_dialog import IeCameraConfigDialog
+
+        suggested_ips = []
+        for ip, rec in (getattr(self, "hosts_data", {}) or {}).items():
+            ports = getattr(rec, "open_ports", []) or []
+            is_cam = bool(getattr(rec, "onvif_url", "")) or any(
+                p in ports for p in (80, 554, 8000, 8080, 8899, 37777, 34567)
+            )
+            if is_cam and ip:
+                suggested_ips.append(ip)
+
+        dlg = IeCameraConfigDialog(
+            self,
+            is_dark=self.is_dark_mode,
+            standalone=False,
+            suggested_ips=suggested_ips,
+        )
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
     def generate_executive_html_report(self, records: dict) -> str:
         rec_list = list(records.values())
         for r in rec_list:
@@ -4015,6 +4049,14 @@ class MainWindow(QMainWindow):
 def main():
     try:
         app = QApplication(sys.argv)
+        if "--ie-configurator" in sys.argv:
+            from ui.ie_camera_config_dialog import IeCameraConfigDialog
+
+            app.setApplicationName("CameraIE Configurador IGT")
+            dlg = IeCameraConfigDialog(standalone=True, is_dark=True)
+            dlg.show()
+            sys.exit(app.exec_())
+
         app.setApplicationName("IP Scan IGT")
         window = MainWindow()
         window.showMaximized()

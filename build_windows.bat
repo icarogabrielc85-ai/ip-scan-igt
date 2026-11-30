@@ -70,10 +70,20 @@ if %ERRORLEVEL% neq 0 (
 )
 
 echo.
+echo [*] Empacotando executavel standalone CameraIE_Configurador_IGT.exe...
+python -m PyInstaller --clean packaging\camera_ie_windows.spec
+if %ERRORLEVEL% neq 0 (
+    echo [AVISO] Falha ao compilar CameraIE_Configurador_IGT.exe, continuando...
+)
+
+echo.
 if exist "dist\IPScanIGT.exe" (
     echo ======================================================================
     echo [SUCESSO] Compilacao concluida com exito!
     echo Executavel gerado em: dist\IPScanIGT.exe
+    if exist "dist\CameraIE_Configurador_IGT.exe" (
+        echo Configurador IE gerado em: dist\CameraIE_Configurador_IGT.exe
+    )
     echo ======================================================================
 
     if exist "C:\Program Files (x86)\Inno Setup 6\iscc.exe" (

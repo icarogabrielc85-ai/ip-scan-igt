@@ -9,8 +9,8 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.12.9"
-APP_RELEASE_DATE = "29/11/2026"
+APP_VERSION = "2.13.0"
+APP_RELEASE_DATE = "30/11/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -94,6 +94,17 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.13.0",
+        "date": "30/11/2026",
+        "title": "Suíte Completa CFTV (ISAPI, ONVIF, SADP Multicast, Recuperação & Hardware), Configurador IE/Edge e Classificação na Lista de Câmeras",
+        "notes": [
+            "Lista de descoberta CFTV (`ui/cctv_discovery_dialog.py`) com classificação crescente/decrescente clicável por coluna (ordenação numérica de IP, máscara, gateway, status, protocolo, MAC, modelo, serial, firmware e portas), seletor/botão de ordem sincronizados, colunas reordenáveis e menu de contexto para exibir/ocultar/restaurar colunas — idêntico à tela principal.",
+            "Novo motor `core/cctv_maintenance_engine.py` integrado em 5 abas na janela CFTV: Descoberta SADP/ONVIF/Dahua com filtros por protocolo, Alteração de IP via Multicast por MAC, Reset Completo (`mode=full`) e Básico (`mode=basic`) via ISAPI, Reset via ONVIF (`SetSystemFactoryDefault` Soft/Hard com WS-Security), Recuperação oficial de senha (`EncryptString`, exportação XML/dossiê e aplicação de código) e Guias de Hardware/Regravação com temporizador.",
+            "Novo Configurador IE / Microsoft Edge (Modo IE) integrado (`🌐 Modo IE` no grupo CFTV e executável standalone `CameraIE_Configurador_IGT.exe` com elevação UAC) para instalar motor IE, configurar políticas do Edge, ActiveX, Sites Confiáveis LAN, TLS legado e restaurar padrão com 1 clique.",
+            "Correção definitiva do erro de certificado SSL (`CERTIFICATE_VERIFY_FAILED`) no Auto-Updater para Windows combinando o repositório de certificados do sistema (CA Store) com o bundle `certifi` embutido, além da seleção segura do executável principal na atualização.",
+        ],
+    },
     {
         "version": "v2.12.9",
         "date": "29/11/2026",

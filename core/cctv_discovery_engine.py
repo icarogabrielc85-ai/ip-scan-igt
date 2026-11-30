@@ -71,6 +71,10 @@ class CctvDevice:
     boot_time: str = ""
     raw_source_ip: str = ""
     extra_protocols: List[str] = field(default_factory=list)
+    encrypt_string: str = ""
+    reset_ability: str = ""
+    sadp_fields: Dict[str, str] = field(default_factory=dict)
+    raw_xml: str = ""
 
 
 def normalize_mac(mac: str) -> str:
@@ -198,6 +202,10 @@ def parse_sadp_xml(
         channels=analog_ch + digital_ch,
         boot_time=fields.get("BootTime", ""),
         raw_source_ip=source_ip,
+        encrypt_string=fields.get("EncryptString", "") or fields.get("Encrypt", ""),
+        reset_ability=fields.get("ResetAbility", "") or fields.get("PasswordResetModeSecond", ""),
+        sadp_fields=fields,
+        raw_xml=text,
     )
 
 
@@ -636,6 +644,11 @@ def _merge_cctv_device(existing: CctvDevice, incoming: CctvDevice) -> CctvDevice
     existing.raw_source_ip = existing.raw_source_ip or incoming.raw_source_ip
     existing.via_l2_raw = existing.via_l2_raw or incoming.via_l2_raw
     existing.channels = max(existing.channels, incoming.channels)
+    existing.encrypt_string = existing.encrypt_string or incoming.encrypt_string
+    existing.reset_ability = existing.reset_ability or incoming.reset_ability
+    if incoming.sadp_fields and not existing.sadp_fields:
+        existing.sadp_fields = dict(incoming.sadp_fields)
+    existing.raw_xml = existing.raw_xml or incoming.raw_xml
     if existing.cmd_port <= 0 and incoming.cmd_port > 0:
         existing.cmd_port = incoming.cmd_port
     if existing.http_port == 80 and incoming.http_port not in (0, 80):
@@ -662,6 +675,9 @@ def discover_all_cctv_devices(
     timeout: float = 2.5,
     cancel_cb: Optional[Callable[[], bool]] = None,
     proc_holder: Optional[List[subprocess.Popen]] = None,
+    enable_sadp: bool = True,
+    enable_onvif: bool = True,
+    enable_dahua: bool = True,
 ) -> tuple[List[CctvDevice], str]:
     """Executa descoberta multi-protocolo (SADP + Dahua/Intelbras + ONVIF + L2 Raw).
 
@@ -671,16 +687,18 @@ def discover_all_cctv_devices(
     l2_warning = ""
 
     with ThreadPoolExecutor(max_workers=4) as pool:
-        f_sadp = pool.submit(discover_sadp_udp, local_ip, iface_name, timeout, cancel_cb)
-        f_dahua = pool.submit(discover_dahua_udp, local_ip, iface_name, timeout, cancel_cb)
-        f_onvif = pool.submit(discover_onvif_udp, local_ip, iface_name, min(timeout, 2.0), cancel_cb)
+        f_sadp = pool.submit(discover_sadp_udp, local_ip, iface_name, timeout, cancel_cb) if enable_sadp else None
+        f_dahua = pool.submit(discover_dahua_udp, local_ip, iface_name, timeout, cancel_cb) if enable_dahua else None
+        f_onvif = pool.submit(discover_onvif_udp, local_ip, iface_name, min(timeout, 2.0), cancel_cb) if enable_onvif else None
         f_l2 = (
             pool.submit(discover_cctv_l2_native, iface_name, timeout, cancel_cb, proc_holder)
-            if (platform.system() == "Linux" and iface_name)
+            if (platform.system() == "Linux" and iface_name and (enable_sadp or enable_dahua or enable_onvif))
             else None
         )
 
         for fut in (f_sadp, f_dahua, f_onvif):
+            if fut is None:
+                continue
             try:
                 all_raw.extend(fut.result())
             except Exception:
@@ -689,7 +707,14 @@ def discover_all_cctv_devices(
         if f_l2 is not None:
             try:
                 l2_devs, l2_warning = f_l2.result()
-                all_raw.extend(l2_devs)
+                for d in l2_devs:
+                    if d.protocol == "SADP" and not enable_sadp:
+                        continue
+                    if d.protocol == "DHDiscover" and not enable_dahua:
+                        continue
+                    if d.protocol == "ONVIF" and not enable_onvif:
+                        continue
+                    all_raw.append(d)
             except Exception as exc:
                 l2_warning = str(exc)
 
@@ -795,6 +820,9 @@ class CctvDiscoveryWorker(QThread):
         local_ip: str = "",
         prefix: str = "24",
         timeout: float = 2.6,
+        enable_sadp: bool = True,
+        enable_onvif: bool = True,
+        enable_dahua: bool = True,
         parent=None,
     ):
         super().__init__(parent)
@@ -802,6 +830,9 @@ class CctvDiscoveryWorker(QThread):
         self.local_ip = local_ip
         self.prefix = prefix
         self.timeout = timeout
+        self.enable_sadp = enable_sadp
+        self.enable_onvif = enable_onvif
+        self.enable_dahua = enable_dahua
         self._is_running = True
         self._procs: List[subprocess.Popen] = []
 
@@ -830,6 +861,9 @@ class CctvDiscoveryWorker(QThread):
                 timeout=self.timeout,
                 cancel_cb=self._is_cancelled,
                 proc_holder=self._procs,
+                enable_sadp=self.enable_sadp,
+                enable_onvif=self.enable_onvif,
+                enable_dahua=self.enable_dahua,
             )
             if self._is_running:
                 self.progress_updated.emit(100, f"Concluído: {len(devices)} equipamento(s) CFTV encontrado(s).")

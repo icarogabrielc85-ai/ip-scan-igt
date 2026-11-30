@@ -64,6 +64,7 @@ class TestUiLayout1366(unittest.TestCase):
                 "btn_net_test",
                 "btn_sadp",
                 "btn_camera_cfg",
+                "btn_ie_mode",
                 "chk_onvif",
                 "btn_nmap",
                 "btn_security_menu",

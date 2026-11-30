@@ -41,6 +41,10 @@ jobs:
         run: |
           pyinstaller --clean packaging/ipscan_windows.spec
 
+      - name: Build Camera IE Configurator Standalone (.exe)
+        run: |
+          pyinstaller --clean packaging/camera_ie_windows.spec
+
       - name: Build Windows Inno Setup Installer (.exe)
         shell: pwsh
         run: |
@@ -77,6 +81,7 @@ jobs:
           name: IPScanIGT-Windows-x64
           path: |
             dist/IPScanIGT.exe
+            dist/CameraIE_Configurador_IGT.exe
             dist/IPScanIGT-Setup-*.exe
             dist/*.msi
           if-no-files-found: warn
@@ -182,6 +187,8 @@ jobs:
               *(Instalação padrão corporativa do Windows)*
             - **Executável Portátil (.exe):** `IPScanIGT.exe`  
               *(Executa direto com duplo-clique sem precisar instalar, com VC++ Runtime e UCRT embutidos)*
+            - **Configurador IE / Edge para Câmeras (.exe):** `CameraIE_Configurador_IGT.exe`  
+              *(Ferramenta standalone com elevação UAC para instalar motor IE, ativar Modo IE no Edge, liberar ActiveX e restaurar padrão)*
           files: |
             release_files/*
           draft: false

@@ -12,6 +12,11 @@ added_files = [
     (os.path.join(ROOT, 'assets', 'icon.png'), 'assets'),
     (os.path.join(ROOT, 'assets', 'icon.ico'), 'assets'),
 ]
+try:
+    from PyInstaller.utils.hooks import collect_data_files
+    added_files += collect_data_files('certifi')
+except Exception:
+    pass
 
 # Coleta explícita das DLLs do Python e do Visual C++ Runtime / Universal CRT (evita erro "Failed to load Python DLL")
 extra_binaries = []
@@ -76,6 +81,8 @@ a = Analysis(
         'core.cable_diagnostic_engine',
         'core.wifi_diagnostic_engine',
         'core.cctv_discovery_engine',
+        'core.cctv_maintenance_engine',
+        'core.ie_camera_config_engine',
         'core.updater_engine',
         'ui',
         'ui.ui_theme',
@@ -89,6 +96,7 @@ a = Analysis(
         'ui.wifi_diagnostic_dialog',
         'ui.wifi_spectrum_widget',
         'ui.cctv_discovery_dialog',
+        'ui.ie_camera_config_dialog',
         'ui.traceroute_dialog',
         'ui.ssh_dialog',
         'ui.video_config_dialog',

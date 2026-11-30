@@ -12,6 +12,7 @@ import os
 import platform
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -33,6 +34,52 @@ GITHUB_API_COMMITS = f"https://api.github.com/repos/{GITHUB_REPO}/commits/main"
 
 class UpdateCancelledError(Exception):
     """Sinaliza cancelamento cooperativo pelo usuário durante a atualização."""
+
+
+def build_updater_ssl_context() -> ssl.SSLContext:
+    """
+    Constrói um SSLContext estritamente verificado (CERT_REQUIRED + check_hostname=True)
+    combinando o repositório de certificados do sistema (Windows/Linux) e o bundle certifi.
+    """
+    ctx = ssl.create_default_context()
+    ctx.verify_mode = ssl.CERT_REQUIRED
+    ctx.check_hostname = True
+
+    if hasattr(ctx, "load_default_certs"):
+        try:
+            ctx.load_default_certs()
+        except Exception:
+            pass
+
+    ca_candidates = []
+    try:
+        import certifi
+        ca_candidates.append(certifi.where())
+    except Exception:
+        pass
+
+    ca_candidates.append(os.path.join(get_project_root(), "certifi", "cacert.pem"))
+
+    for ca_path in ca_candidates:
+        if ca_path and os.path.isfile(ca_path):
+            try:
+                ctx.load_verify_locations(cafile=ca_path)
+                break
+            except Exception:
+                continue
+
+    return ctx
+
+
+def _format_ssl_error(exc: Exception) -> str:
+    msg = str(exc)
+    low = msg.lower()
+    if "certificate" in low or "ssl" in low:
+        return (
+            f"Erro de verificação do certificado SSL ao conectar ao GitHub ({msg}). "
+            "Verifique se a data/hora do Windows está correta e se não há proxy/antivírus interceptando HTTPS."
+        )
+    return msg
 
 
 def parse_semver(v: str) -> tuple:
@@ -244,8 +291,9 @@ def check_for_updates(repo_dir: str = "") -> dict:
 
     # 2. Consulta a API oficial de Releases do GitHub
     try:
+        ssl_ctx = build_updater_ssl_context()
         req = urllib.request.Request(GITHUB_API_RELEASES, headers={"User-Agent": f"IPScanIGT-Updater/{APP_VERSION}"})
-        with urllib.request.urlopen(req, timeout=8) as resp:
+        with urllib.request.urlopen(req, timeout=8, context=ssl_ctx) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             tag = data.get("tag_name", "").strip()
             remote_ver = tag.lstrip("v")
@@ -264,12 +312,18 @@ def check_for_updates(repo_dir: str = "") -> dict:
             if is_win:
                 for a in assets:
                     name = a.get("name", "").lower()
-                    if name.endswith(".exe") and "setup" in name:
+                    if name.endswith(".exe") and "setup" in name and "cameraie" not in name:
                         selected_asset = a
                         break
                 if not selected_asset:
                     for a in assets:
-                        if a.get("name", "").lower().endswith(".exe"):
+                        if a.get("name", "").lower() == "ipscanigt.exe":
+                            selected_asset = a
+                            break
+                if not selected_asset:
+                    for a in assets:
+                        name = a.get("name", "").lower()
+                        if name.endswith(".exe") and "cameraie" not in name:
                             selected_asset = a
                             break
             else:
@@ -292,7 +346,7 @@ def check_for_updates(repo_dir: str = "") -> dict:
             result["has_update"] = remote_tuple > local_tuple
 
     except Exception as e:
-        result["error"] = str(e)
+        result["error"] = _format_ssl_error(e)
 
     return result
 
@@ -300,9 +354,10 @@ def check_for_updates(repo_dir: str = "") -> dict:
 def download_file_with_progress(url: str, dest_path: str, progress_callback=None, cancel_check=None) -> bool:
     """Baixa um arquivo via HTTP informando progresso percentual com suporte a cancelamento."""
     req = urllib.request.Request(url, headers={"User-Agent": f"IPScanIGT-Updater/{APP_VERSION}"})
+    ssl_ctx = build_updater_ssl_context()
     tmp_dest = f"{dest_path}.part.{os.getpid()}"
     try:
-        with urllib.request.urlopen(req, timeout=45) as resp:
+        with urllib.request.urlopen(req, timeout=45, context=ssl_ctx) as resp:
             total_size = int(resp.headers.get("content-length", 0))
             downloaded = 0
             chunk_size = 64 * 1024  # 64 KB
@@ -402,7 +457,7 @@ def apply_update(update_info: dict, repo_dir: str, progress_callback=None, cance
     except UpdateCancelledError:
         return False, "Atualização cancelada pelo usuário."
     except Exception as e:
-        return False, f"Erro ao baixar arquivo da nova versão:\n{str(e)}"
+        return False, f"Erro ao baixar arquivo da nova versão:\n{_format_ssl_error(e)}"
 
     # CASO 2A: WINDOWS (.exe)
     if platform.system() == "Windows" or safe_asset_name.lower().endswith(".exe"):
