@@ -1039,7 +1039,7 @@ class MainWindow(QMainWindow):
         self.chk_onvif = QCheckBox("ONVIF")
         self.chk_onvif.setChecked(True)
         self.chk_onvif.setFixedHeight(26)
-        self.chk_onvif.setStyleSheet("font-weight: 600; font-size: 10.5px; padding: 0 2px;")
+        self.chk_onvif.setStyleSheet("font-weight: 600; font-size: 10px; padding: 0 2px;")
         self.chk_onvif.setToolTip("Descobrir câmeras IP e gravadores NVR via ONVIF WS-Discovery e SADP L2 durante a varredura")
         cctv_lay.addWidget(self.chk_onvif)
         ribbon_layout.addWidget(grp_cctv)

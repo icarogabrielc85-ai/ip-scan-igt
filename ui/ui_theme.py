@@ -269,7 +269,7 @@ QPushButton#ribbonBtn {
     border: 1px solid #334155;
     border-radius: 5px;
     padding: 2px 4px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     color: #cbd5e1;
     min-height: 22px;
@@ -292,7 +292,7 @@ QPushButton#ribbonBtnMenu {
     border: 1px solid #2563eb;
     border-radius: 5px;
     padding: 2px 4px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     color: #dbeafe;
     min-height: 22px;
@@ -883,7 +883,7 @@ QPushButton#ribbonBtn {
     border: 1px solid #b0b0b0;
     border-radius: 4px;
     padding: 2px 4px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     color: #1e242b;
     min-height: 22px;
@@ -905,7 +905,7 @@ QPushButton#ribbonBtnMenu {
     border: 1px solid #8eb4d9;
     border-radius: 4px;
     padding: 2px 4px;
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 600;
     color: #164e78;
     min-height: 22px;
