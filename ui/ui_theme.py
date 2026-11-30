@@ -81,8 +81,8 @@ QLabel#toolGroupTag {
     color: #64748b;
     font-size: 9px;
     font-weight: 800;
-    letter-spacing: 0.7px;
-    padding: 0 3px;
+    letter-spacing: 0.4px;
+    padding: 0 2px;
     border: none;
     background: transparent;
 }
@@ -268,8 +268,8 @@ QPushButton#ribbonBtn {
     background-color: #1e293b;
     border: 1px solid #334155;
     border-radius: 5px;
-    padding: 2px 5px;
-    font-size: 11px;
+    padding: 2px 4px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #cbd5e1;
     min-height: 22px;
@@ -291,8 +291,8 @@ QPushButton#ribbonBtnMenu {
     background-color: #172554;
     border: 1px solid #2563eb;
     border-radius: 5px;
-    padding: 2px 5px;
-    font-size: 11px;
+    padding: 2px 4px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #dbeafe;
     min-height: 22px;
@@ -695,8 +695,8 @@ QLabel#toolGroupTag {
     color: #475569;
     font-size: 9px;
     font-weight: 800;
-    letter-spacing: 0.7px;
-    padding: 0 3px;
+    letter-spacing: 0.4px;
+    padding: 0 2px;
     border: none;
     background: transparent;
 }
@@ -882,8 +882,8 @@ QPushButton#ribbonBtn {
     background-color: #e6e6e6;
     border: 1px solid #b0b0b0;
     border-radius: 4px;
-    padding: 2px 5px;
-    font-size: 11px;
+    padding: 2px 4px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #1e242b;
     min-height: 22px;
@@ -904,8 +904,8 @@ QPushButton#ribbonBtnMenu {
     background-color: #d6e3ef;
     border: 1px solid #8eb4d9;
     border-radius: 4px;
-    padding: 2px 5px;
-    font-size: 11px;
+    padding: 2px 4px;
+    font-size: 10.5px;
     font-weight: 600;
     color: #164e78;
     min-height: 22px;
