@@ -16,7 +16,7 @@ import io
 import platform
 from typing import Dict, List, Optional
 
-from PyQt5.QtCore import Qt, QTimer, QUrl, pyqtSignal
+from PyQt5.QtCore import QPoint, Qt, QTimer, QUrl, pyqtSignal
 from PyQt5.QtGui import QColor, QDesktopServices, QFont
 from PyQt5.QtWidgets import (
     QAbstractItemView,
@@ -312,6 +312,8 @@ class CctvDiscoveryDialog(QDialog):
         self.table.verticalHeader().setVisible(False)
         self.table.setSortingEnabled(False)
         self.table.itemSelectionChanged.connect(self._on_table_selection_changed)
+        self.table.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._show_table_context_menu)
 
         hdr = self.table.horizontalHeader()
         hdr.setStretchLastSection(True)
@@ -334,6 +336,10 @@ class CctvDiscoveryDialog(QDialog):
         self.btn_send_main.setObjectName("primaryBtn")
         self.btn_send_main.clicked.connect(self.send_to_main_table)
         act_row.addWidget(self.btn_send_main)
+
+        self.btn_watch_rtsp = QPushButton("🎬 Assistir RTSP")
+        self.btn_watch_rtsp.clicked.connect(self.watch_selected_rtsp)
+        act_row.addWidget(self.btn_watch_rtsp)
 
         self.btn_open_web = QPushButton("🌐 Abrir Web (HTTP)")
         self.btn_open_web.clicked.connect(self.open_selected_web)
@@ -1080,6 +1086,69 @@ class CctvDiscoveryDialog(QDialog):
         port = dev.http_port or 80
         scheme = "https" if port == 443 else "http"
         QDesktopServices.openUrl(QUrl(f"{scheme}://{dev.ip}:{port}"))
+
+    def watch_selected_rtsp(self) -> None:
+        rows = sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
+        if not rows:
+            QMessageBox.information(self, "Assistir RTSP", "Selecione uma câmera na tabela.")
+            return
+        dev = self._filtered_devices[rows[0]]
+        if not dev.ip:
+            return
+        url = f"rtsp://{dev.ip}:{dev.rtsp_port or 554}/Streaming/Channels/101"
+        try:
+            from core.onvif_engine import get_onvif_stream_uri
+            resolved = get_onvif_stream_uri(dev.ip)
+            if resolved:
+                url = resolved
+        except Exception:
+            pass
+        from core.onvif_engine import launch_video_player
+        title = f"Câmera IP {dev.ip} — IP Scan IGT"
+        launched = launch_video_player(url, title=title)
+        if not launched:
+            from ui.vlc_install_dialog import show_vlc_install_dialog
+            show_vlc_install_dialog(self, rtsp_url=url, is_dark=self.is_dark)
+
+    def _show_table_context_menu(self, pos: QPoint) -> None:
+        row = self.table.rowAt(pos.y())
+        if row < 0 or row >= len(self._filtered_devices):
+            return
+        self.table.selectRow(row)
+        dev = self._filtered_devices[row]
+
+        menu = QMenu(self)
+        a_copy_rtsp = menu.addAction("📋 Copiar Endereço RTSP")
+        a_watch = menu.addAction("🎬 Assistir RTSP (VLC)")
+        menu.addSeparator()
+        a_web = menu.addAction("🌐 Abrir Web (HTTP)")
+        a_send = menu.addAction("➕ Enviar p/ Tabela Principal")
+        menu.addSeparator()
+        a_copy_ip = menu.addAction("📋 Copiar IP")
+        a_copy_mac = menu.addAction("📋 Copiar MAC")
+        a_copy_csv = menu.addAction("📄 Copiar CSV")
+
+        try:
+            act = menu.exec_(self.table.viewport().mapToGlobal(pos))
+        finally:
+            menu.deleteLater()
+
+        if act == a_copy_rtsp:
+            self.copy_selected_rtsp()
+        elif act == a_watch:
+            self.watch_selected_rtsp()
+        elif act == a_web:
+            self.open_selected_web()
+        elif act == a_send:
+            self.send_to_main_table()
+        elif act == a_copy_ip:
+            QApplication.clipboard().setText(dev.ip)
+            self.lbl_status.setText(f"IP copiado: {dev.ip}")
+        elif act == a_copy_mac:
+            QApplication.clipboard().setText(dev.mac)
+            self.lbl_status.setText(f"MAC copiado: {dev.mac}")
+        elif act == a_copy_csv:
+            self.copy_all_csv()
 
     def copy_selected_rtsp(self) -> None:
         rows = sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})

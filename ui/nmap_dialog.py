@@ -723,6 +723,12 @@ class NmapDialog(QDialog):
         self.btn_vlc.clicked.connect(self.launch_vlc_rtsp)
         bottom_box.addWidget(self.btn_vlc)
 
+        self.btn_copy_rtsp = QPushButton("📋 Copiar RTSP")
+        self.btn_copy_rtsp.setFixedHeight(32)
+        self.btn_copy_rtsp.setEnabled(False)
+        self.btn_copy_rtsp.clicked.connect(self.copy_rtsp_url)
+        bottom_box.addWidget(self.btn_copy_rtsp)
+
         self.btn_web = QPushButton("🌐 Abrir no Navegador")
         self.btn_web.setFixedHeight(32)
         self.btn_web.setEnabled(False)
@@ -1109,6 +1115,7 @@ class NmapDialog(QDialog):
         self.set_running_ui(True)
         self.btn_apply.setEnabled(False)
         self.btn_vlc.setEnabled(False)
+        self.btn_copy_rtsp.setEnabled(False)
         self.btn_web.setEnabled(False)
 
         self.scan_thread = NmapScannerThread(
@@ -1184,6 +1191,7 @@ class NmapDialog(QDialog):
             self.btn_apply.setEnabled(True)
             if 554 in open_ports:
                 self.btn_vlc.setEnabled(True)
+                self.btn_copy_rtsp.setEnabled(True)
             if 80 in open_ports or 443 in open_ports:
                 self.btn_web.setEnabled(True)
 
@@ -1338,11 +1346,25 @@ class NmapDialog(QDialog):
         title = f"Câmera IP {target} — IP Scan IGT"
         launched = launch_video_player(rtsp_url, title=title)
         if not launched:
-            QMessageBox.warning(
-                self,
-                "Player de Vídeo",
-                f"Nem FFplay nem VLC foram encontrados no sistema.\n\nInstale o VLC Media Player ou FFmpeg para reprodução direta.\n\nURL: {rtsp_url}",
-            )
+            from ui.vlc_install_dialog import show_vlc_install_dialog
+            show_vlc_install_dialog(self, rtsp_url=rtsp_url, is_dark=getattr(self, "is_dark", False))
+
+    def copy_rtsp_url(self):
+        target = self.txt_target.text().strip()
+        rtsp_url = f"rtsp://{target}:554/"
+        try:
+            from core.onvif_engine import get_onvif_stream_uri
+            resolved = get_onvif_stream_uri(target)
+            if resolved:
+                rtsp_url = resolved
+        except Exception:
+            pass
+        QApplication.clipboard().setText(rtsp_url)
+        QMessageBox.information(
+            self,
+            "RTSP Copiado",
+            f"Endereço RTSP copiado com sucesso para a área de transferência:\n\n{rtsp_url}",
+        )
 
     def launch_web_browser(self):
         target = self.txt_target.text().strip()

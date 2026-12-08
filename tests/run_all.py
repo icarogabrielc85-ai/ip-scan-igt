@@ -29,6 +29,7 @@ CORE_TESTS = [
     "tests/test_cable_diagnostic.py",
     "tests/test_user_flow.py",
     "tests/test_audit_regressions.py",
+    "tests/test_vlc_rtsp.py",
 ]
 
 STRESS_TEST = "tests/stress_test_50_cycles.py"

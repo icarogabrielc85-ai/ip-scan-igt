@@ -27,7 +27,7 @@ from core.scanner_engine import robust_urlopen
 from core.version import APP_VERSION
 
 from PyQt5.QtCore import QPoint, QPointF, QRectF, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen
+from PyQt5.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import (
     QApplication,
     QComboBox,
@@ -48,6 +48,16 @@ from PyQt5.QtWidgets import (
     QTableWidgetItem,
     QVBoxLayout,
     QWidget,
+)
+
+from core.speed_test_engine import (
+    SPEED_PROFILES,
+    SpeedTestWorker,
+    append_speed_history,
+    calculate_qoe,
+    clear_speed_history,
+    evaluate_bufferbloat,
+    load_speed_history,
 )
 
 IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -841,102 +851,8 @@ class InternetTestWorker(QThread):
 
 
 # ==============================================================================
-# SPEED TEST ENGINE & SPEEDOMETER WIDGET
+# SPEEDOMETER, REAL-TIME THROUGHPUT CHART & HISTORY DIALOG
 # ==============================================================================
-
-USER_AGENT_BROWSER = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) "
-    "Chrome/124.0.0.0 Safari/537.36"
-)
-
-SPEED_HEADERS = {
-    "User-Agent": USER_AGENT_BROWSER,
-    "Referer": "https://speed.cloudflare.com/",
-    "Origin": "https://speed.cloudflare.com",
-    "Accept": "*/*",
-}
-
-
-def calculate_qoe(ping: float, jitter: float, download: float, upload: float) -> dict:
-    """
-    Computes Quality of Experience (QoE) metrics for real-world scenarios:
-    - 4K Streaming
-    - Online Gaming
-    - HD Video Calls
-    - Practical File Transfer Rate
-    """
-    # 1. 4K Streaming
-    if download >= 50.0:
-        stream_score = "⭐⭐⭐⭐⭐"
-        stream_status = "Excelente (4K HDR)"
-        stream_desc = "Perfeito para múltiplos streams 4K HDR simultâneos sem travamentos."
-    elif download >= 25.0:
-        stream_score = "⭐⭐⭐⭐"
-        stream_status = "Muito Bom (4K UHD)"
-        stream_desc = "Ótimo para reprodução 4K UHD individual fluida e estável."
-    elif download >= 10.0:
-        stream_score = "⭐⭐⭐"
-        stream_status = "Regular (Full HD)"
-        stream_desc = "Suficiente para Full HD 1080p; pode haver espera em 4K."
-    else:
-        stream_score = "⭐⭐"
-        stream_status = "Limitado (720p)"
-        stream_desc = "Velocidade baixa; recomendável resolução até 720p/480p."
-
-    # 2. Gaming
-    if ping <= 25.0 and jitter <= 5.0:
-        game_score = "⭐⭐⭐⭐⭐"
-        game_status = "Ultra Baixo Ping"
-        game_desc = f"Latência ultrabaixa ({ping:.1f} ms, jitter {jitter:.1f} ms). Nível competitivo para FPS/MOBA."
-    elif ping <= 50.0 and jitter <= 12.0:
-        game_score = "⭐⭐⭐⭐"
-        game_status = "Ótimo para Jogos"
-        game_desc = f"Excelente resposta ({ping:.1f} ms, jitter {jitter:.1f} ms). Jogabilidade suave e sem lag perceptível."
-    elif ping <= 90.0:
-        game_score = "⭐⭐⭐"
-        game_status = "Jogável (Casual)"
-        game_desc = f"Latência aceitável ({ping:.1f} ms). Adequado para jogos casuais e estratégicos."
-    else:
-        game_score = "⭐⭐"
-        game_status = "Alto Lag"
-        game_desc = f"Alta latência ({ping:.1f} ms) ou oscilação. Risco de atraso e delay em partidas."
-
-    # 3. Video Calls
-    if upload >= 5.0 and ping <= 60.0 and jitter <= 10.0:
-        calls_score = "⭐⭐⭐⭐⭐"
-        calls_status = "HD Cristalino"
-        calls_desc = "Áudio cristalino e vídeo Full HD sem congelamentos (Zoom, Teams, Meet)."
-    elif upload >= 2.0 and ping <= 100.0:
-        calls_score = "⭐⭐⭐⭐"
-        calls_status = "Boa Qualidade"
-        calls_desc = "Chamadas de vídeo em boa qualidade com estabilidade adequada."
-    elif upload >= 1.0:
-        calls_score = "⭐⭐⭐"
-        calls_status = "Qualidade Padrão"
-        calls_desc = "Suficiente para reuniões normais; evite compartilhamento pesado."
-    else:
-        calls_score = "⭐⭐"
-        calls_status = "Instável"
-        calls_desc = "Upload insuficiente; pode haver áudio robotizado ou cortes."
-
-    # 4. File Download Rate
-    real_mbs = download / 8.0
-    sec_1gb = int(1024 / max(0.1, real_mbs))
-    transfer_str = f"~{real_mbs:.1f} MB/s"
-    if sec_1gb < 60:
-        transfer_desc = f"Baixa um arquivo de 1 GB em aproximadamente {sec_1gb} segundos."
-    else:
-        min_1gb = sec_1gb // 60
-        rem_sec = sec_1gb % 60
-        transfer_desc = f"Baixa um arquivo de 1 GB em ~{min_1gb}min {rem_sec}s."
-
-    return {
-        "streaming": {"score": stream_score, "status": stream_status, "desc": stream_desc},
-        "gaming": {"score": game_score, "status": game_status, "desc": game_desc},
-        "calls": {"score": calls_score, "status": calls_status, "desc": calls_desc},
-        "transfer": {"rate": transfer_str, "desc": transfer_desc, "mbs": real_mbs},
-    }
 
 
 class SpeedometerWidget(QWidget):
@@ -944,15 +860,16 @@ class SpeedometerWidget(QWidget):
     Modern high-contrast gauge widget rendering real-time internet speed
     with smooth gradient arc, glowing pointer indicator, and clean typography.
     """
+
     def __init__(self, parent=None, is_dark: bool = True):
         super().__init__(parent)
         self.is_dark = is_dark
-        self._value = 0.0          # Current speed or ping
-        self._max_value = 100.0    # Dynamic scale max
-        self._phase = "PRONTO"     # "AGUARDANDO", "PING", "DOWNLOAD", "UPLOAD", "CONCLUÍDO"
+        self._value = 0.0
+        self._max_value = 100.0
+        self._phase = "PRONTO"
         self._unit = "Mbps"
         self._sub_text = "Pronto para iniciar"
-        self.setMinimumSize(280, 240)
+        self.setMinimumSize(250, 210)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_value(self, val: float, max_val: Optional[float] = None, sub_text: str = ""):
@@ -960,16 +877,11 @@ class SpeedometerWidget(QWidget):
         if max_val is not None and max_val > 0:
             self._max_value = max(10.0, float(max_val))
         else:
-            # Auto-scale dynamically based on speed
             if self._value > self._max_value * 0.85:
-                if self._max_value < 100:
-                    self._max_value = 100
-                elif self._max_value < 250:
-                    self._max_value = 250
-                elif self._max_value < 500:
-                    self._max_value = 500
-                elif self._max_value < 1000:
-                    self._max_value = 1000
+                for step in (100.0, 250.0, 500.0, 1000.0, 2500.0, 5000.0, 10000.0):
+                    if self._max_value < step and self._value <= step * 0.90:
+                        self._max_value = step
+                        break
                 else:
                     self._max_value = max(self._max_value, self._value * 1.25)
         if sub_text:
@@ -997,16 +909,17 @@ class SpeedometerWidget(QWidget):
         painter.setRenderHint(QPainter.TextAntialiasing)
 
         w, h = self.width(), self.height()
-        cx, cy = w / 2.0, h / 2.0 + 8.0
-        r = min(w, h) * 0.38
+        cx, cy = w / 2.0, h / 2.0 + 6.0
+        r = min(w, h) * 0.39
         if r < 40:
+            painter.end()
             return
 
         rect = QRectF(cx - r, cy - r, r * 2.0, r * 2.0)
 
-        # Background track arc (neutral muted color)
+        # Background track arc
         track_color = QColor("#334155" if self.is_dark else "#cbd5e1")
-        pen_track = QPen(track_color, 14, Qt.SolidLine, Qt.RoundCap)
+        pen_track = QPen(track_color, 13, Qt.SolidLine, Qt.RoundCap)
         painter.setPen(pen_track)
         painter.drawArc(rect, int(225 * 16), int(-270 * 16))
 
@@ -1022,255 +935,299 @@ class SpeedometerWidget(QWidget):
                 grad.setColorAt(0.0, QColor("#a855f7"))
                 grad.setColorAt(1.0, QColor("#6366f1"))
                 dot_color = QColor("#c084fc")
-            else:  # DOWNLOAD or default
+            else:
                 grad.setColorAt(0.0, QColor("#0284c7"))
                 grad.setColorAt(1.0, QColor("#38bdf8"))
                 dot_color = QColor("#7dd3fc")
 
-            pen_prog = QPen(grad, 14, Qt.SolidLine, Qt.RoundCap)
+            pen_prog = QPen(grad, 13, Qt.SolidLine, Qt.RoundCap)
             painter.setPen(pen_prog)
             painter.drawArc(rect, int(225 * 16), int(-frac * 270 * 16))
 
-            # Tip glowing dot
             deg = 225.0 - (frac * 270.0)
             rad = math.radians(deg)
             dot_x = cx + r * math.cos(rad)
             dot_y = cy - r * math.sin(rad)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(dot_color.red(), dot_color.green(), dot_color.blue(), 80))
-            painter.drawEllipse(QPointF(dot_x, dot_y), 11, 11)
+            painter.drawEllipse(QPointF(dot_x, dot_y), 10, 10)
             painter.setBrush(dot_color)
             painter.drawEllipse(QPointF(dot_x, dot_y), 5, 5)
 
+        # Subtle scale end labels (0 .. max)
+        scale_fg = QColor("#64748b" if self.is_dark else "#475569")
+        painter.setFont(QFont("Segoe UI", 8, QFont.Normal))
+        painter.setPen(scale_fg)
+        max_lbl = f"{int(self._max_value)}" if self._max_value >= 10 else f"{self._max_value:.0f}"
+        painter.drawText(QRectF(cx - r - 12, cy + r * 0.72, 36, 16), Qt.AlignCenter, "0")
+        painter.drawText(QRectF(cx + r - 24, cy + r * 0.72, 46, 16), Qt.AlignCenter, max_lbl)
+
         # Center Phase Badge
-        painter.setFont(QFont("Segoe UI", 10, QFont.Bold))
+        painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
         phase_fg = QColor("#38bdf8" if self.is_dark else "#0284c7")
         painter.setPen(phase_fg)
-        painter.drawText(QRectF(cx - 100, cy - r + 30, 200, 22), Qt.AlignCenter, self._phase)
+        painter.drawText(QRectF(cx - 100, cy - r + 26, 200, 20), Qt.AlignCenter, self._phase)
 
         # Main numeric speed
-        painter.setFont(QFont("Segoe UI", 32, QFont.Bold))
+        painter.setFont(QFont("Segoe UI", 28, QFont.Bold))
         main_fg = QColor("#f8fafc" if self.is_dark else "#1e242b")
         painter.setPen(main_fg)
         val_str = f"{self._value:.1f}" if self._value > 0 else "---"
-        painter.drawText(QRectF(cx - 110, cy - 25, 220, 48), Qt.AlignCenter, val_str)
+        painter.drawText(QRectF(cx - 110, cy - 24, 220, 44), Qt.AlignCenter, val_str)
 
         # Unit
-        painter.setFont(QFont("Segoe UI", 12, QFont.DemiBold))
+        painter.setFont(QFont("Segoe UI", 11, QFont.DemiBold))
         unit_fg = QColor("#94a3b8" if self.is_dark else "#64748b")
         painter.setPen(unit_fg)
-        painter.drawText(QRectF(cx - 100, cy + 24, 200, 20), Qt.AlignCenter, self._unit)
+        painter.drawText(QRectF(cx - 100, cy + 20, 200, 18), Qt.AlignCenter, self._unit)
 
-        # Sub-text (peak or average)
-        painter.setFont(QFont("Segoe UI", 10, QFont.Normal))
+        # Sub-text
+        painter.setFont(QFont("Segoe UI", 9, QFont.Normal))
         painter.setPen(unit_fg)
-        painter.drawText(QRectF(cx - 130, cy + 48, 260, 20), Qt.AlignCenter, self._sub_text)
+        painter.drawText(QRectF(cx - 130, cy + 40, 260, 18), Qt.AlignCenter, self._sub_text)
         painter.end()
 
 
-class SpeedTestWorker(QThread):
+class SpeedChartWidget(QWidget):
     """
-    High-performance internet speed test worker measuring:
-    1. Public IP, ISP, and Cloudflare edge location
-    2. Latency (Ping) and Jitter
-    3. Multi-sample Download Speed (Mbps)
-    4. Multi-sample Upload Speed (Mbps)
-    5. Real-world Quality of Experience (QoE) metrics
+    Real-time dual-series throughput curve widget rendering Download and Upload
+    samples in Mbps along with active connection count and transferred MB.
     """
-    phase_changed = pyqtSignal(str)
-    meta_received = pyqtSignal(dict)
-    ping_sample = pyqtSignal(float, float)
-    sample = pyqtSignal(str, float, float, int)   # phase, current_mbps, peak_mbps, progress_pct
-    download_finished = pyqtSignal(float, float)  # avg_mbps, peak_mbps
-    upload_finished = pyqtSignal(float, float)    # avg_mbps, peak_mbps
-    finished = pyqtSignal(dict)                   # summary
-    error_occurred = pyqtSignal(str)
 
-    def __init__(self, parent=None):
+    def __init__(self, parent=None, is_dark: bool = True):
         super().__init__(parent)
-        self._cancelled = False
+        self.is_dark = is_dark
+        self._dl_samples: List[float] = []
+        self._ul_samples: List[float] = []
+        self._streams_info: str = ""
+        self.setMinimumHeight(105)
+        self.setMaximumHeight(130)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def cancel(self):
-        self._cancelled = True
+    def reset(self):
+        self._dl_samples = []
+        self._ul_samples = []
+        self._streams_info = ""
+        self.update()
 
-    def run(self):
-        try:
-            # 1. Meta / ISP Identification
-            self.phase_changed.emit("meta")
-            meta = {
-                "ip": "N/D",
-                "isp": "Identificando...",
-                "city": "N/D",
-                "country": "N/D",
-                "server": "Cloudflare Edge",
-            }
-            try:
-                req_meta = urllib.request.Request("https://speed.cloudflare.com/meta", headers=SPEED_HEADERS)
-                with urllib.request.urlopen(req_meta, timeout=3.5) as resp:
-                    m = json.loads(resp.read().decode())
-                    colo = m.get("colo", {})
-                    meta = {
-                        "ip": m.get("clientIp", "N/D"),
-                        "isp": m.get("asOrganization", "N/D"),
-                        "city": m.get("city", "N/D"),
-                        "country": m.get("country", "N/D"),
-                        "server": f"{colo.get('city', 'Cloudflare Edge')} ({colo.get('iata', 'Edge')})",
-                    }
-            except Exception:
-                try:
-                    req_ip = urllib.request.Request(
-                        "http://ip-api.com/json/?fields=status,query,country,city,isp,as",
-                        headers=SPEED_HEADERS
-                    )
-                    with urllib.request.urlopen(req_ip, timeout=3.0) as resp:
-                        m2 = json.loads(resp.read().decode())
-                        if m2.get("status") == "success":
-                            meta["ip"] = m2.get("query", "N/D")
-                            meta["isp"] = m2.get("isp", m2.get("as", "N/D"))
-                            meta["city"] = m2.get("city", "N/D")
-                            meta["country"] = m2.get("country", "N/D")
-                            meta["server"] = f"{meta['city']}, {meta['country']}"
-                except Exception:
-                    pass
+    def add_sample(self, phase: str, mbps: float, streams: int = 1, bytes_mb: float = 0.0):
+        val = max(0.0, float(mbps))
+        if phase == "download":
+            self._dl_samples.append(val)
+            self._streams_info = f"Down {streams}x ({bytes_mb:.1f} MB)"
+        elif phase == "upload":
+            self._ul_samples.append(val)
+            self._streams_info = f"Up {streams}x ({bytes_mb:.1f} MB)"
+        self.update()
 
-            self.meta_received.emit(meta)
-            if self._cancelled:
+    def set_summary_info(self, text: str):
+        self._streams_info = text
+        self.update()
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setRenderHint(QPainter.TextAntialiasing)
+
+        w, h = self.width(), self.height()
+        bg = QColor("#0b1120" if self.is_dark else "#e8e8e8")
+        border = QColor("#334155" if self.is_dark else "#a8a8a8")
+        grid_col = QColor("#1e293b" if self.is_dark else "#d0d0d0")
+        txt_col = QColor("#94a3b8" if self.is_dark else "#3b424a")
+
+        painter.setBrush(bg)
+        painter.setPen(QPen(border, 1))
+        painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 6.0, 6.0)
+
+        # Header / Legend
+        painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
+        painter.setPen(QColor("#38bdf8" if self.is_dark else "#0284c7"))
+        painter.drawText(QRectF(10, 4, 95, 16), Qt.AlignLeft | Qt.AlignVCenter, "● Download")
+        painter.setPen(QColor("#10b981" if self.is_dark else "#16a34a"))
+        painter.drawText(QRectF(95, 4, 80, 16), Qt.AlignLeft | Qt.AlignVCenter, "● Upload")
+        painter.setPen(txt_col)
+        painter.setFont(QFont("Segoe UI", 8, QFont.Normal))
+        info = self._streams_info or "Curva em tempo real (Mbps)"
+        painter.drawText(QRectF(175, 4, max(40, w - 185), 16), Qt.AlignRight | Qt.AlignVCenter, info)
+
+        left, top, right, bottom = 38.0, 24.0, w - 10.0, h - 8.0
+        cw = max(10.0, right - left)
+        ch = max(10.0, bottom - top)
+
+        all_vals = self._dl_samples + self._ul_samples
+        raw_max = max(all_vals) if all_vals else 100.0
+        y_max = max(10.0, raw_max * 1.15)
+
+        # Grid lines
+        painter.setFont(QFont("Segoe UI", 7, QFont.Normal))
+        for i in range(4):
+            frac = i / 3.0
+            y = bottom - frac * ch
+            painter.setPen(QPen(grid_col, 1, Qt.DashLine))
+            painter.drawLine(QPointF(left, y), QPointF(right, y))
+            lbl_v = y_max * frac
+            painter.setPen(txt_col)
+            painter.drawText(QRectF(2, y - 7, 32, 14), Qt.AlignRight | Qt.AlignVCenter, f"{lbl_v:.0f}")
+
+        def _draw_series(samples: List[float], line_hex: str, fill_alpha: int):
+            if len(samples) < 2:
                 return
+            pts: List[QPointF] = []
+            n = len(samples)
+            for idx, val in enumerate(samples):
+                x = left + (idx / max(1, n - 1)) * cw
+                y = bottom - max(0.0, min(1.0, val / y_max)) * ch
+                pts.append(QPointF(x, y))
 
-            # 2. Latency & Jitter
-            self.phase_changed.emit("ping")
-            rtts = []
-            for i in range(8):
-                if self._cancelled:
-                    return
-                t_p = time.time()
-                try:
-                    req_p = urllib.request.Request("https://speed.cloudflare.com/__down?bytes=0", headers=SPEED_HEADERS)
-                    with urllib.request.urlopen(req_p, timeout=2.5) as resp:
-                        resp.read()
-                    rtt = (time.time() - t_p) * 1000.0
-                    rtts.append(rtt)
-                    cur_jitter = (
-                        statistics.mean([abs(rtts[j] - rtts[j-1]) for j in range(1, len(rtts))])
-                        if len(rtts) > 1 else 0.0
-                    )
-                    self.ping_sample.emit(rtt, cur_jitter)
-                except Exception:
-                    pass
-                time.sleep(0.04)
+            path = QPainterPath()
+            path.moveTo(pts[0])
+            for pt in pts[1:]:
+                path.lineTo(pt)
 
-            ping_avg = statistics.median(rtts) if rtts else 999.0
-            jitter_avg = (
-                statistics.mean([abs(rtts[j] - rtts[j-1]) for j in range(1, len(rtts))])
-                if len(rtts) > 1 else 0.0
+            fill_path = QPainterPath(path)
+            fill_path.lineTo(QPointF(pts[-1].x(), bottom))
+            fill_path.lineTo(QPointF(pts[0].x(), bottom))
+            fill_path.closeSubpath()
+
+            col = QColor(line_hex)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QBrush(QColor(col.red(), col.green(), col.blue(), fill_alpha)))
+            painter.drawPath(fill_path)
+
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(col, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.drawPath(path)
+
+        _draw_series(self._dl_samples, "#38bdf8" if self.is_dark else "#0284c7", 45)
+        _draw_series(self._ul_samples, "#10b981" if self.is_dark else "#16a34a", 45)
+        painter.end()
+
+
+class SpeedHistoryDialog(QDialog):
+    """Modal dialog displaying saved Speed Test measurements with CSV export and clear controls."""
+
+    def __init__(self, parent=None, is_dark: bool = False):
+        super().__init__(parent)
+        self.is_dark = is_dark
+        self.setWindowTitle("📊 Histórico de Medições — Speed Test")
+        self.resize(860, 460)
+        self.setWindowFlags(self.windowFlags() & ~Qt.WindowContextHelpButtonHint)
+
+        c_bg = "#0f172a" if is_dark else "#dcdcdc"
+        c_card = "#1e293b" if is_dark else "#ededed"
+        c_text = "#f8fafc" if is_dark else "#1e242b"
+        c_border = "#334155" if is_dark else "#a8a8a8"
+        c_accent = "#38bdf8" if is_dark else "#164e78"
+
+        self.setStyleSheet(f"QDialog {{ background-color: {c_bg}; color: {c_text}; }}")
+
+        vbox = QVBoxLayout(self)
+        vbox.setContentsMargins(16, 14, 16, 14)
+        vbox.setSpacing(10)
+
+        lbl_title = QLabel("📊 Histórico Recente de Testes de Velocidade")
+        lbl_title.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {c_accent};")
+        vbox.addWidget(lbl_title)
+
+        self.table = QTableWidget()
+        self.table.setColumnCount(8)
+        self.table.setHorizontalHeaderLabels([
+            "Data / Hora",
+            "Modo / Perfil",
+            "Provedor (ISP)",
+            "Ping / Jitter",
+            "Bufferbloat",
+            "Download (Mbps)",
+            "Upload (Mbps)",
+            "Dados (MB)",
+        ])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table.setStyleSheet(f"""
+            QTableWidget {{
+                background-color: {c_card};
+                color: {c_text};
+                border: 1px solid {c_border};
+                border-radius: 6px;
+                gridline-color: {c_border};
+                font-size: 12px;
+            }}
+            QHeaderView::section {{
+                background-color: {c_bg};
+                color: {c_text};
+                padding: 6px;
+                border: none;
+                border-bottom: 1px solid {c_border};
+                font-weight: bold;
+                font-size: 11px;
+            }}
+        """)
+        vbox.addWidget(self.table, 1)
+
+        btn_row = QHBoxLayout()
+        self.btn_copy_csv = QPushButton("📋 Copiar CSV")
+        self.btn_copy_csv.clicked.connect(self._copy_csv)
+        btn_row.addWidget(self.btn_copy_csv)
+
+        self.btn_clear = QPushButton("🗑️ Limpar Histórico")
+        self.btn_clear.clicked.connect(self._clear_history)
+        btn_row.addWidget(self.btn_clear)
+
+        btn_row.addStretch()
+        btn_close = QPushButton("✕ Fechar")
+        btn_close.clicked.connect(self.accept)
+        btn_row.addWidget(btn_close)
+        vbox.addLayout(btn_row)
+
+        self._populate()
+
+    def _populate(self):
+        items = load_speed_history()
+        self.table.setRowCount(0)
+        for entry in items:
+            row = self.table.rowCount()
+            self.table.insertRow(row)
+            mode = "Multi" if entry.get("connection_mode", "multi") == "multi" else "Única"
+            prof = entry.get("profile", "standard")
+            vals = [
+                entry.get("timestamp", ""),
+                f"{mode} / {prof}",
+                entry.get("isp", "N/D"),
+                f"{entry.get('ping', 0):.1f} ms / {entry.get('jitter', 0):.1f} ms",
+                entry.get("bufferbloat_grade", "—"),
+                f"{entry.get('download', 0):.1f} (pico {entry.get('download_peak', 0):.1f})",
+                f"{entry.get('upload', 0):.1f} (pico {entry.get('upload_peak', 0):.1f})",
+                f"{entry.get('download_bytes_mb', 0):.0f}↓ / {entry.get('upload_bytes_mb', 0):.0f}↑",
+            ]
+            for col, text in enumerate(vals):
+                item = QTableWidgetItem(text)
+                if col not in (0, 2):
+                    item.setTextAlignment(Qt.AlignCenter)
+                self.table.setItem(row, col, item)
+
+    def _copy_csv(self):
+        items = load_speed_history()
+        if not items:
+            return
+        lines = ["DataHora,Modo,Perfil,IP,ISP,Servidor,Ping_ms,Jitter_ms,Bufferbloat,Download_Mbps,Upload_Mbps,Down_MB,Up_MB"]
+        for e in items:
+            isp = str(e.get("isp", "")).replace(",", " ")
+            srv = str(e.get("server", "")).replace(",", " ")
+            lines.append(
+                f"{e.get('timestamp','')},{e.get('connection_mode','')},{e.get('profile','')},"
+                f"{e.get('ip','')},{isp},{srv},{e.get('ping',0)},{e.get('jitter',0)},"
+                f"{e.get('bufferbloat_grade','-')},{e.get('download',0)},{e.get('upload',0)},"
+                f"{e.get('download_bytes_mb',0)},{e.get('upload_bytes_mb',0)}"
             )
+        QApplication.clipboard().setText("\n".join(lines))
+        QMessageBox.information(self, "Histórico", "Histórico exportado em CSV para a área de transferência!")
 
-            if self._cancelled:
-                return
-
-            # 3. Download Speed Test (~4.0 seconds)
-            self.phase_changed.emit("download")
-            t_down_start = time.time()
-            total_down_bytes = 0
-            down_samples = []
-            target_down_dur = 4.0
-
-            url_down = "https://speed.cloudflare.com/__down?bytes=25000000"
-            while (time.time() - t_down_start) < target_down_dur and not self._cancelled:
-                try:
-                    req_d = urllib.request.Request(url_down, headers=SPEED_HEADERS)
-                    with urllib.request.urlopen(req_d, timeout=5.0) as resp:
-                        last_t = time.time()
-                        last_b = total_down_bytes
-                        while not self._cancelled:
-                            chunk = resp.read(65536)
-                            if not chunk:
-                                break
-                            total_down_bytes += len(chunk)
-                            now = time.time()
-                            if (now - last_t) >= 0.12:
-                                dt = now - last_t
-                                db = total_down_bytes - last_b
-                                cur_mbps = (db * 8) / (dt * 1_000_000)
-                                down_samples.append(cur_mbps)
-                                peak_mbps = max(down_samples) if down_samples else cur_mbps
-                                elapsed = now - t_down_start
-                                pct = min(98, int((elapsed / target_down_dur) * 100))
-                                self.sample.emit("download", cur_mbps, peak_mbps, pct)
-                                last_t = now
-                                last_b = total_down_bytes
-                            if (now - t_down_start) >= target_down_dur:
-                                break
-                except Exception:
-                    break
-
-            down_duration = max(0.2, time.time() - t_down_start)
-            final_down_mbps = (total_down_bytes * 8) / (down_duration * 1_000_000)
-            final_down_peak = max(down_samples) if down_samples else final_down_mbps
-            self.download_finished.emit(final_down_mbps, final_down_peak)
-
-            if self._cancelled:
-                return
-
-            # 4. Upload Speed Test (~3.5 seconds)
-            self.phase_changed.emit("upload")
-            t_up_start = time.time()
-            total_up_bytes = 0
-            up_samples = []
-            target_up_dur = 3.5
-
-            payload_512k = b"0" * (1024 * 512)
-            payload_1m = b"0" * (1024 * 1024)
-
-            while (time.time() - t_up_start) < target_up_dur and not self._cancelled:
-                payload = payload_1m if (time.time() - t_up_start) > 1.0 else payload_512k
-                t_chunk = time.time()
-                try:
-                    req_u = urllib.request.Request(
-                        "https://speed.cloudflare.com/__up",
-                        data=payload,
-                        headers=SPEED_HEADERS,
-                        method="POST",
-                    )
-                    with urllib.request.urlopen(req_u, timeout=4.0) as resp:
-                        resp.read()
-                    dur_chunk = max(0.001, time.time() - t_chunk)
-                    total_up_bytes += len(payload)
-                    cur_mbps = (len(payload) * 8) / (dur_chunk * 1_000_000)
-                    up_samples.append(cur_mbps)
-                    peak_up_mbps = max(up_samples) if up_samples else cur_mbps
-                    elapsed = time.time() - t_up_start
-                    pct = min(98, int((elapsed / target_up_dur) * 100))
-                    self.sample.emit("upload", cur_mbps, peak_up_mbps, pct)
-                except Exception:
-                    break
-
-            up_duration = max(0.2, time.time() - t_up_start)
-            final_up_mbps = (total_up_bytes * 8) / (up_duration * 1_000_000)
-            final_up_peak = max(up_samples) if up_samples else final_up_mbps
-            self.upload_finished.emit(final_up_mbps, final_up_peak)
-
-            if self._cancelled:
-                return
-
-            # 5. QoE & Summary Formulation
-            qoe = calculate_qoe(ping_avg, jitter_avg, final_down_mbps, final_up_mbps)
-            summary = {
-                "meta": meta,
-                "ping": ping_avg,
-                "jitter": jitter_avg,
-                "download": final_down_mbps,
-                "download_peak": final_down_peak,
-                "upload": final_up_mbps,
-                "upload_peak": final_up_peak,
-                "download_mb_s": final_down_mbps / 8.0,
-                "qoe": qoe,
-            }
-            self.phase_changed.emit("finished")
-            self.finished.emit(summary)
-
-        except Exception as e:
-            self.error_occurred.emit(str(e))
+    def _clear_history(self):
+        clear_speed_history()
+        self._populate()
 
 
 class InternetQualityDialog(QDialog):
@@ -1493,9 +1450,9 @@ class InternetQualityDialog(QDialog):
         widget = QWidget()
         vbox = QVBoxLayout(widget)
         vbox.setContentsMargins(12, 10, 12, 10)
-        vbox.setSpacing(10)
+        vbox.setSpacing(8)
 
-        # Top Metadata Card (Public IP, ISP, Server PoP)
+        # Top Metadata Card (Public IP, ISP, Server PoP + Test Mode/Profile/History)
         self.card_speed_meta = QFrame()
         self.card_speed_meta.setStyleSheet(f"""
             QFrame {{
@@ -1506,53 +1463,119 @@ class InternetQualityDialog(QDialog):
             }}
         """)
         meta_layout = QHBoxLayout(self.card_speed_meta)
-        meta_layout.setContentsMargins(12, 6, 12, 6)
-        meta_layout.setSpacing(16)
+        meta_layout.setContentsMargins(10, 5, 10, 5)
+        meta_layout.setSpacing(10)
 
         self.lbl_speed_wan = QLabel("🌐 IP: Identificando...")
         self.lbl_speed_wan.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_text_main};")
         self.lbl_speed_isp = QLabel("🏢 Provedor: Identificando...")
         self.lbl_speed_isp.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_accent};")
         self.lbl_speed_server = QLabel("📍 Servidor: Cloudflare Edge")
-        self.lbl_speed_server.setStyleSheet(f"font-size: 12px; font-weight: 500; color: {self.c_text_sub};")
+        self.lbl_speed_server.setStyleSheet(f"font-size: 11px; font-weight: 500; color: {self.c_text_sub};")
+
+        combo_style = f"""
+            QComboBox {{
+                background-color: {self.c_bg};
+                color: {self.c_text_main};
+                border: 1px solid {self.c_border};
+                border-radius: 4px;
+                padding: 2px 8px;
+                font-size: 11px;
+                font-weight: bold;
+            }}
+            QComboBox QAbstractItemView {{
+                background-color: {self.c_card_bg};
+                color: {self.c_text_main};
+                selection-background-color: {self.c_accent};
+                selection-color: #ffffff;
+            }}
+        """
+
+        self.combo_speed_mode = QComboBox()
+        self.combo_speed_mode.setFixedHeight(26)
+        self.combo_speed_mode.setStyleSheet(combo_style)
+        self.combo_speed_mode.addItem("⚡ Multi-Stream", "multi")
+        self.combo_speed_mode.addItem("🔗 Conexão Única", "single")
+        self.combo_speed_mode.setToolTip("Multi-Stream mede a largura de banda máxima real da linha; Conexão Única testa limite por fluxo/VPN.")
+
+        self.combo_speed_profile = QComboBox()
+        self.combo_speed_profile.setFixedHeight(26)
+        self.combo_speed_profile.setStyleSheet(combo_style)
+        for key in ("standard", "fast", "precision"):
+            self.combo_speed_profile.addItem(SPEED_PROFILES[key]["label"], key)
+        self.combo_speed_profile.setToolTip("Duração e precisão da amostragem de ping, download e upload.")
+
+        self.btn_speed_history = QPushButton("📊 Histórico")
+        self.btn_speed_history.setFixedHeight(26)
+        self.btn_speed_history.setCursor(Qt.PointingHandCursor)
+        self.btn_speed_history.setStyleSheet(f"""
+            QPushButton {{
+                background-color: {self.c_bg};
+                color: {self.c_text_main};
+                border: 1px solid {self.c_border};
+                border-radius: 4px;
+                padding: 2px 10px;
+                font-size: 11px;
+                font-weight: bold;
+            }}
+            QPushButton:hover {{
+                border-color: {self.c_accent};
+            }}
+        """)
+        self.btn_speed_history.clicked.connect(self.open_speed_history)
 
         meta_layout.addWidget(self.lbl_speed_wan)
         meta_layout.addWidget(self.lbl_speed_isp, 1)
         meta_layout.addWidget(self.lbl_speed_server)
+        meta_layout.addWidget(self.combo_speed_mode)
+        meta_layout.addWidget(self.combo_speed_profile)
+        meta_layout.addWidget(self.btn_speed_history)
         vbox.addWidget(self.card_speed_meta)
 
-        # Center Main Area: Speedometer (Left) + 4 Large KPI Cards (Right)
+        # Center Main Area: Left (Speedometer + Real-Time Chart) + Right (6 KPI Cards)
         mid_layout = QHBoxLayout()
-        mid_layout.setSpacing(14)
+        mid_layout.setSpacing(12)
 
-        # Speedometer Gauge
+        left_col = QVBoxLayout()
+        left_col.setSpacing(6)
         self.speedometer = SpeedometerWidget(self, is_dark=self.is_dark)
-        mid_layout.addWidget(self.speedometer, 1)
+        self.speed_chart = SpeedChartWidget(self, is_dark=self.is_dark)
+        left_col.addWidget(self.speedometer, 1)
+        left_col.addWidget(self.speed_chart)
+        mid_layout.addLayout(left_col, 1)
 
-        # KPI Cards (2x2 Grid)
+        # KPI Cards (3x2 Grid)
         kpi_grid = QGridLayout()
-        kpi_grid.setSpacing(10)
+        kpi_grid.setSpacing(8)
 
         self.card_speed_ping = self._create_kpi_card(
-            tr("speed_kpi_ping"), "--- ms", "#a855f7" if self.is_dark else "#7e22ce", sub_val="Jitter: --- ms"
+            tr("speed_kpi_ping"), "--- ms", "#a855f7" if self.is_dark else "#7e22ce", sub_val="Jitter: --- | Perda: ---"
         )
         self.card_speed_down = self._create_kpi_card(
-            tr("speed_kpi_download"), "--- Mbps", "#38bdf8" if self.is_dark else "#0284c7", sub_val="Pico: --- Mbps"
+            tr("speed_kpi_download"), "--- Mbps", "#38bdf8" if self.is_dark else "#0284c7", sub_val="Pico: --- | Estab: ---"
         )
         self.card_speed_up = self._create_kpi_card(
-            tr("speed_kpi_upload"), "--- Mbps", "#10b981" if self.is_dark else "#16a34a", sub_val="Pico: --- Mbps"
+            tr("speed_kpi_upload"), "--- Mbps", "#10b981" if self.is_dark else "#16a34a", sub_val="Pico: --- | Estab: ---"
+        )
+        self.card_speed_bufferbloat = self._create_kpi_card(
+            "Bufferbloat (Sob Carga)", "Nota ---", "#22d3ee" if self.is_dark else "#0369a1", sub_val="Down: --- | Up: ---"
         )
         self.card_speed_transfer = self._create_kpi_card(
-            tr("speed_qoe_transfer"), "--- MB/s", "#f59e0b" if self.is_dark else "#d97706", sub_val="1 GB em ---"
+            tr("speed_qoe_transfer"), "--- MB/s", "#f59e0b" if self.is_dark else "#d97706", sub_val="1 GB: ---"
+        )
+        self.card_speed_stability = self._create_kpi_card(
+            "Estabilidade & Dados", "--- %", "#ec4899" if self.is_dark else "#be185d", sub_val="Volume: --- MB"
         )
 
         kpi_grid.addWidget(self.card_speed_ping, 0, 0)
         kpi_grid.addWidget(self.card_speed_down, 0, 1)
         kpi_grid.addWidget(self.card_speed_up, 1, 0)
-        kpi_grid.addWidget(self.card_speed_transfer, 1, 1)
+        kpi_grid.addWidget(self.card_speed_bufferbloat, 1, 1)
+        kpi_grid.addWidget(self.card_speed_transfer, 2, 0)
+        kpi_grid.addWidget(self.card_speed_stability, 2, 1)
 
         mid_layout.addLayout(kpi_grid, 1)
-        vbox.addLayout(mid_layout)
+        vbox.addLayout(mid_layout, 1)
 
         # QoE Matrix Card (Real-World Experience Assessment)
         self.card_speed_qoe = QFrame()
@@ -2018,6 +2041,10 @@ class InternetQualityDialog(QDialog):
     # --------------------------------------------------------------------------
     # SPEED TEST ENGINE SLOTS & METHODS
     # --------------------------------------------------------------------------
+    def open_speed_history(self):
+        dlg = SpeedHistoryDialog(self, is_dark=self.is_dark)
+        dlg.exec_()
+
     def start_speed_test(self):
         if self.speed_worker and self.speed_worker.isRunning():
             self.speed_worker.cancel()
@@ -2025,14 +2052,28 @@ class InternetQualityDialog(QDialog):
 
         self._update_speed_btn_style(is_running=True)
         self.speedometer.reset()
+        self.speed_chart.reset()
         self.speed_prog_bar.setValue(0)
-        self.lbl_speed_status.setText("Iniciando Speed Test...")
+        self._set_kpi_val(self.card_speed_ping, "--- ms", sub_text="Jitter: --- | Perda: ---")
+        self._set_kpi_val(self.card_speed_down, "--- Mbps", sub_text="Pico: --- | Estab: ---")
+        self._set_kpi_val(self.card_speed_up, "--- Mbps", sub_text="Pico: --- | Estab: ---")
+        self._set_kpi_val(self.card_speed_bufferbloat, "Nota ---", sub_text="Down: --- | Up: ---")
+        self._set_kpi_val(self.card_speed_transfer, "--- MB/s", sub_text="1 GB: ---")
+        self._set_kpi_val(self.card_speed_stability, "--- %", sub_text="Volume: --- MB")
+        self.lbl_speed_status.setText("Iniciando Speed Test completo...")
 
-        self.speed_worker = SpeedTestWorker(self)
+        profile = self.combo_speed_profile.currentData() or "standard"
+        conn_mode = self.combo_speed_mode.currentData() or "multi"
+        self.combo_speed_mode.setEnabled(False)
+        self.combo_speed_profile.setEnabled(False)
+
+        self.speed_worker = SpeedTestWorker(self, profile=profile, connection_mode=conn_mode)
         self.speed_worker.phase_changed.connect(self.on_speed_phase_changed)
         self.speed_worker.meta_received.connect(self.on_speed_meta)
         self.speed_worker.ping_sample.connect(self.on_speed_ping_sample)
+        self.speed_worker.ping_finished.connect(self.on_speed_ping_finished)
         self.speed_worker.sample.connect(self.on_speed_sample)
+        self.speed_worker.live_metrics.connect(self.on_speed_live_metrics)
         self.speed_worker.download_finished.connect(self.on_speed_download_finished)
         self.speed_worker.upload_finished.connect(self.on_speed_upload_finished)
         self.speed_worker.finished.connect(self.on_speed_finished)
@@ -2043,6 +2084,8 @@ class InternetQualityDialog(QDialog):
         if self.speed_worker and self.speed_worker.isRunning():
             self.speed_worker.cancel()
         self._update_speed_btn_style(is_running=False)
+        self.combo_speed_mode.setEnabled(True)
+        self.combo_speed_profile.setEnabled(True)
         self.lbl_speed_status.setText("Speed Test cancelado pelo usuário.")
         self.speedometer.set_phase("CANCELADO", unit="", sub_text="Teste interrompido")
 
@@ -2055,20 +2098,22 @@ class InternetQualityDialog(QDialog):
     def on_speed_phase_changed(self, phase: str):
         if phase == "meta":
             self.speedometer.set_phase("METADADOS", unit="", sub_text="Identificando provedor...")
-            self.lbl_speed_status.setText("Identificando provedor e localização do servidor...")
-            self.speed_prog_bar.setValue(5)
+            self.lbl_speed_status.setText("Identificando provedor e PoP Cloudflare mais próximo...")
+            self.speed_prog_bar.setValue(4)
         elif phase == "ping":
-            self.speedometer.set_phase("LATÊNCIA", unit="ms", sub_text="Medindo ping...")
-            self.lbl_speed_status.setText("Medindo tempo de resposta e jitter da rota...")
-            self.speed_prog_bar.setValue(15)
+            self.speedometer.set_phase("LATÊNCIA", unit="ms", sub_text="Medindo ping Keep-Alive...")
+            self.lbl_speed_status.setText("Medindo latência em repouso (Keep-Alive), jitter e perda de pacotes...")
+            self.speed_prog_bar.setValue(12)
         elif phase == "download":
-            self.speedometer.set_phase("DOWNLOAD", unit="Mbps", sub_text="Testando download...")
-            self.lbl_speed_status.setText("Medindo taxa de transferência de download...")
-            self.speed_prog_bar.setValue(25)
+            mode_lbl = "multi-conexão" if (self.combo_speed_mode.currentData() == "multi") else "conexão única"
+            self.speedometer.set_phase("DOWNLOAD", unit="Mbps", sub_text=f"Calibrando ({mode_lbl})...")
+            self.lbl_speed_status.setText(f"Testando Download ({mode_lbl}) e latência sob carga...")
+            self.speed_prog_bar.setValue(22)
         elif phase == "upload":
-            self.speedometer.set_phase("UPLOAD", unit="Mbps", sub_text="Testando upload...")
-            self.lbl_speed_status.setText("Medindo taxa de transferência de upload...")
-            self.speed_prog_bar.setValue(65)
+            mode_lbl = "multi-conexão" if (self.combo_speed_mode.currentData() == "multi") else "conexão única"
+            self.speedometer.set_phase("UPLOAD", unit="Mbps", sub_text=f"Calibrando ({mode_lbl})...")
+            self.lbl_speed_status.setText(f"Testando Upload ({mode_lbl}) e bufferbloat sob carga...")
+            self.speed_prog_bar.setValue(62)
         elif phase == "finished":
             self.speedometer.set_phase("CONCLUÍDO", unit="Mbps", sub_text="Speed test finalizado")
             self.speed_prog_bar.setValue(100)
@@ -2078,29 +2123,58 @@ class InternetQualityDialog(QDialog):
         self.lbl_speed_wan.setText(f"🌐 IP: {meta.get('ip', 'N/D')}")
         self.lbl_speed_isp.setText(f"🏢 Provedor: {meta.get('isp', 'N/D')}")
         self.lbl_speed_server.setText(f"📍 Servidor: {meta.get('server', 'Cloudflare Edge')}")
-        # Sync with WAN card in Tab 1
         self._set_kpi_val(self.card_wan, meta.get("ip", "N/D"), self.c_accent)
 
     def on_speed_ping_sample(self, ping: float, jitter: float):
         self.speedometer.set_value(ping, max_val=150.0, sub_text=f"Jitter: {jitter:.1f} ms")
         self._set_kpi_val(self.card_speed_ping, f"{ping:.1f} ms", sub_text=f"Jitter: {jitter:.1f} ms")
 
+    def on_speed_ping_finished(self, stats: dict):
+        med = stats.get("median", 0.0)
+        pmin = stats.get("min", 0.0)
+        pmax = stats.get("max", 0.0)
+        jit = stats.get("jitter", 0.0)
+        loss = stats.get("loss_pct", 0.0)
+        color = "#a855f7" if self.is_dark else "#7e22ce"
+        self._set_kpi_val(
+            self.card_speed_ping,
+            f"{med:.1f} ms",
+            custom_color=color,
+            sub_text=f"Min {pmin:.1f} | Máx {pmax:.1f} | Jitter {jit:.1f} | Perda {loss:.0f}%",
+        )
+
     def on_speed_sample(self, phase: str, cur_mbps: float, peak_mbps: float, progress_pct: int):
         self.speedometer.set_value(cur_mbps, sub_text=f"Pico: {peak_mbps:.1f} Mbps")
         if phase == "download":
-            pct = 25 + int(progress_pct * 0.38)
-            self.speed_prog_bar.setValue(min(64, pct))
+            pct = 22 + int(progress_pct * 0.40)
+            self.speed_prog_bar.setValue(min(62, pct))
             self._set_kpi_val(
                 self.card_speed_down, f"{cur_mbps:.1f} Mbps", sub_text=f"Pico: {peak_mbps:.1f} Mbps"
             )
             real_mbs = cur_mbps / 8.0
-            self._set_kpi_val(self.card_speed_transfer, f"~{real_mbs:.1f} MB/s", sub_text="Medindo...")
+            self._set_kpi_val(self.card_speed_transfer, f"~{real_mbs:.1f} MB/s", sub_text="Medindo download...")
         else:
-            pct = 65 + int(progress_pct * 0.34)
+            pct = 62 + int(progress_pct * 0.36)
             self.speed_prog_bar.setValue(min(98, pct))
             self._set_kpi_val(
                 self.card_speed_up, f"{cur_mbps:.1f} Mbps", sub_text=f"Pico: {peak_mbps:.1f} Mbps"
             )
+
+    def on_speed_live_metrics(self, data: dict):
+        phase = data.get("phase", "download")
+        cur_mbps = data.get("cur_mbps", 0.0)
+        streams = data.get("streams", 1)
+        bytes_mb = data.get("bytes_mb", 0.0)
+        loaded_ping = data.get("loaded_ping")
+        stab = data.get("stability_pct", 0.0)
+
+        self.speed_chart.add_sample(phase, cur_mbps, streams=streams, bytes_mb=bytes_mb)
+
+        if loaded_ping is not None:
+            tag = "Sob Down" if phase == "download" else "Sob Up"
+            self._set_kpi_val(self.card_speed_bufferbloat, f"{loaded_ping:.0f} ms", sub_text=f"{tag} ({streams}x)")
+        if stab > 0:
+            self._set_kpi_val(self.card_speed_stability, f"{stab:.0f}%", sub_text=f"Dados: {bytes_mb:.1f} MB ({streams}x)")
 
     def on_speed_download_finished(self, avg_mbps: float, peak_mbps: float):
         color = "#38bdf8" if self.is_dark else "#0284c7"
@@ -2108,7 +2182,7 @@ class InternetQualityDialog(QDialog):
             self.card_speed_down, f"{avg_mbps:.1f} Mbps", custom_color=color, sub_text=f"Pico: {peak_mbps:.1f} Mbps"
         )
         real_mbs = avg_mbps / 8.0
-        sec_1gb = int(1024 / max(0.1, real_mbs))
+        sec_1gb = int(1024 / max(0.05, real_mbs))
         self._set_kpi_val(self.card_speed_transfer, f"~{real_mbs:.1f} MB/s", sub_text=f"1 GB em ~{sec_1gb}s")
 
     def on_speed_upload_finished(self, avg_mbps: float, peak_mbps: float):
@@ -2120,20 +2194,77 @@ class InternetQualityDialog(QDialog):
     def on_speed_finished(self, summary: dict):
         self.speed_summary = summary
         self._update_speed_btn_style(is_running=False)
+        self.combo_speed_mode.setEnabled(True)
+        self.combo_speed_profile.setEnabled(True)
         self.speed_prog_bar.setValue(100)
+
+        dl = summary.get("download", 0.0)
+        ul = summary.get("upload", 0.0)
+        ping = summary.get("ping", 0.0)
+        dl_stab = summary.get("download_stability", 0.0)
+        ul_stab = summary.get("upload_stability", 0.0)
+        dl_mb = summary.get("download_bytes_mb", 0.0)
+        ul_mb = summary.get("upload_bytes_mb", 0.0)
+        dl_streams = summary.get("download_streams", 1)
+        ul_streams = summary.get("upload_streams", 1)
+        bloat = summary.get("bufferbloat", {})
+
         self.lbl_speed_status.setText(
-            f"Speed Test concluído: {summary['download']:.1f} Mbps download, {summary['upload']:.1f} Mbps upload, {summary['ping']:.1f} ms ping."
+            f"Concluído: {dl:.1f} Mbps ↓ ({dl_streams}x) | {ul:.1f} Mbps ↑ ({ul_streams}x) | "
+            f"{ping:.1f} ms | Bufferbloat {bloat.get('grade', '—')} | Dados: {dl_mb + ul_mb:.1f} MB"
         )
 
-        self.speedometer.set_phase("CONCLUÍDO", unit="Mbps", sub_text=f"Down {summary['download']:.1f} | Up {summary['upload']:.1f}")
-        self.speedometer.set_value(summary["download"])
+        self.speedometer.set_phase("CONCLUÍDO", unit="Mbps", sub_text=f"Down {dl:.1f} | Up {ul:.1f}")
+        self.speedometer.set_value(dl)
+        self.speed_chart.set_summary_info(f"Down {dl_streams}x ({dl_mb:.0f} MB) | Up {ul_streams}x ({ul_mb:.0f} MB)")
+
+        # Update detailed KPI cards
+        dl_col = "#38bdf8" if self.is_dark else "#0284c7"
+        ul_col = "#10b981" if self.is_dark else "#16a34a"
+        self._set_kpi_val(
+            self.card_speed_down,
+            f"{dl:.1f} Mbps",
+            custom_color=dl_col,
+            sub_text=f"Pico {summary.get('download_peak', dl):.1f} | Estab {dl_stab:.0f}% | {dl_mb:.0f}MB ({dl_streams}x)",
+        )
+        self._set_kpi_val(
+            self.card_speed_up,
+            f"{ul:.1f} Mbps",
+            custom_color=ul_col,
+            sub_text=f"Pico {summary.get('upload_peak', ul):.1f} | Estab {ul_stab:.0f}% | {ul_mb:.0f}MB ({ul_streams}x)",
+        )
+
+        bloat_col = bloat.get("color_dark" if self.is_dark else "color_light", self.c_accent)
+        lp_d = summary.get("loaded_ping_down")
+        lp_u = summary.get("loaded_ping_up")
+        lp_d_str = f"{lp_d:.0f}ms" if lp_d is not None else "—"
+        lp_u_str = f"{lp_u:.0f}ms" if lp_u is not None else "—"
+        self._set_kpi_val(
+            self.card_speed_bufferbloat,
+            f"Nota {bloat.get('grade', '—')} ({bloat.get('status', '')})",
+            custom_color=bloat_col,
+            sub_text=f"Sob Down: {lp_d_str} | Sob Up: {lp_u_str}",
+        )
+
+        avg_stab = (dl_stab + ul_stab) / 2.0 if (dl_stab > 0 and ul_stab > 0) else max(dl_stab, ul_stab)
+        self._set_kpi_val(
+            self.card_speed_stability,
+            f"{avg_stab:.1f}%",
+            sub_text=f"Total transferido: {dl_mb + ul_mb:.1f} MB",
+        )
+
+        qoe = summary.get("qoe", {})
+        trans_data = qoe.get("transfer", {})
+        self._set_kpi_val(
+            self.card_speed_transfer,
+            trans_data.get("rate", f"~{dl/8.0:.1f} MB/s"),
+            sub_text=f"1 GB ↓ {trans_data.get('dl_1gb', '—')} | ↑ {trans_data.get('ul_1gb', '—')}",
+        )
 
         # Update QoE Panels
-        qoe = summary.get("qoe", {})
         stream_data = qoe.get("streaming", {})
         game_data = qoe.get("gaming", {})
         calls_data = qoe.get("calls", {})
-        trans_data = qoe.get("transfer", {})
 
         def _update_qoe_panel(panel: QFrame, score: str, status: str, desc: str):
             lbl_s = panel.findChild(QLabel, "qoe_score")
@@ -2148,8 +2279,15 @@ class InternetQualityDialog(QDialog):
         _update_qoe_panel(self.panel_qoe_calls, calls_data.get("score", "⭐⭐⭐⭐"), calls_data.get("status", ""), calls_data.get("desc", ""))
         _update_qoe_panel(self.panel_qoe_trans, trans_data.get("rate", "---"), "", trans_data.get("desc", ""))
 
+        try:
+            append_speed_history(summary)
+        except Exception:
+            pass
+
     def on_speed_error(self, err_msg: str):
         self._update_speed_btn_style(is_running=False)
+        self.combo_speed_mode.setEnabled(True)
+        self.combo_speed_profile.setEnabled(True)
         self.lbl_speed_status.setText(f"Erro durante medição de velocidade: {err_msg}")
         self.speedometer.set_phase("ERRO", unit="", sub_text=err_msg[:30])
 
@@ -2603,14 +2741,21 @@ class InternetQualityDialog(QDialog):
         # 2. Speed Test Section (if tested)
         if self.speed_summary:
             s = self.speed_summary
+            bloat = s.get("bufferbloat", {})
+            lp_d = s.get("loaded_ping_down")
+            lp_u = s.get("loaded_ping_up")
+            lp_d_str = f"{lp_d:.1f} ms" if lp_d is not None else "N/D"
+            lp_u_str = f"{lp_u:.1f} ms" if lp_u is not None else "N/D"
             lines.extend([
                 "------------------------------------------------------------------",
                 "   [ MEDIÇÕES DE VELOCIDADE (SPEED TEST) ]",
                 "------------------------------------------------------------------",
-                f"• Latência (Ping):       {s.get('ping', 0):.1f} ms (Jitter: {s.get('jitter', 0):.1f} ms)",
-                f"• Velocidade Download:   {s.get('download', 0):.1f} Mbps (Pico: {s.get('download_peak', 0):.1f} Mbps)",
-                f"• Velocidade Upload:     {s.get('upload', 0):.1f} Mbps (Pico: {s.get('upload_peak', 0):.1f} Mbps)",
-                f"• Taxa Real de Arquivo:  ~{s.get('download_mb_s', 0):.1f} MB/s",
+                f"• Modo / Perfil:         {s.get('connection_mode', 'multi')} / {s.get('profile', 'standard')}",
+                f"• Latência (Idle):       {s.get('ping', 0):.1f} ms (Mín {s.get('ping_min', 0):.1f} | Máx {s.get('ping_max', 0):.1f} | Jitter {s.get('jitter', 0):.1f} ms | Perda {s.get('packet_loss', 0):.1f}%)",
+                f"• Latência Sob Carga:    Down {lp_d_str} | Up {lp_u_str} | Bufferbloat: {bloat.get('grade', '—')} ({bloat.get('status', '')})",
+                f"• Velocidade Download:   {s.get('download', 0):.1f} Mbps (Pico: {s.get('download_peak', 0):.1f} Mbps | Estab: {s.get('download_stability', 0):.0f}% | {s.get('download_streams', 1)}x | {s.get('download_bytes_mb', 0):.1f} MB)",
+                f"• Velocidade Upload:     {s.get('upload', 0):.1f} Mbps (Pico: {s.get('upload_peak', 0):.1f} Mbps | Estab: {s.get('upload_stability', 0):.0f}% | {s.get('upload_streams', 1)}x | {s.get('upload_bytes_mb', 0):.1f} MB)",
+                f"• Taxa Real de Arquivo:  ~{s.get('download_mb_s', 0):.1f} MB/s Down | ~{s.get('upload_mb_s', 0):.1f} MB/s Up",
             ])
             qoe = s.get("qoe", {})
             lines.extend([

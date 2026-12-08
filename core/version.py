@@ -9,8 +9,8 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.13.0"
-APP_RELEASE_DATE = "30/11/2026"
+APP_VERSION = "2.14.0"
+APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -94,6 +94,17 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.14.0",
+        "date": "08/12/2026",
+        "title": "Speed Test Multi-Stream Profissional (Bufferbloat, Gráfico Ao Vivo & Histórico) e Instalador VLC 1-Clique + Cópia RTSP",
+        "notes": [
+            "Novo motor de Speed Test (`core/speed_test_engine.py`) com conexões HTTP/1.1 Keep-Alive persistentes, download e upload multi-stream adaptativos (até 8 fluxos paralelos com payload incompressível), modo Conexão Única, 3 perfis de duração (`fast`, `standard`, `precision`), exclusão da janela de aquecimento e média aparada steady-state.",
+            "Medição simultânea de latência sob carga (Loaded Ping) durante Download e Upload com classificação de Bufferbloat (`A+` a `F` padrão Waveform), percentual de estabilidade da linha, gráfico em tempo real (`SpeedChartWidget`) e histórico persistente (`SpeedHistoryDialog`) com exportação CSV.",
+            "Novo assistente de instalação do VLC em 1 clique (`ui/vlc_install_dialog.py`) com suporte a Linux (`pkexec` apt/dnf/pacman/zypper, Flatpak, terminal fallback), Windows (`winget`), botão rápido para FFplay, cópia do comando de instalação e link oficial.",
+            "Ação rápida `📋 Copiar Endereço RTSP` com resolução ONVIF automática adicionada aos menus de contexto da tabela principal, favoritos, topologia, diálogo CFTV e diálogo Nmap, com tradução completa nos 9 idiomas.",
+        ],
+    },
     {
         "version": "v2.13.0",
         "date": "30/11/2026",

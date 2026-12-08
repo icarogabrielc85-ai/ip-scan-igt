@@ -1,12 +1,12 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.13.0 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.14.0 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.13.0_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.14.0_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
-**Data da Última Atualização:** 29/11/2026  
+**Data da Última Atualização:** 08/12/2026  
 
 ---
 
@@ -59,7 +59,7 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.13.0)"]
+        MW["MainWindow (IP Scan IGT v2.14.0)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
@@ -448,4 +448,9 @@ flowchart TD
 - **`Ctrl + Q`**: Sair do Aplicativo
 
 ---
-*Blueprint oficial v2.13.0 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+### 4.25. Speed Test Multi-Stream com Bufferbloat/Histórico & Instalador VLC 1-Clique (v2.14.0)
+- **Motor de Speed Test Multi-Stream (`core/speed_test_engine.py`):** Conexões Keep-Alive persistentes, pré-sonda adaptativa de fluxos paralelos (`Multi-Stream` vs `Conexão Única`), perfis (`fast`/`standard`/`precision`), média aparada steady-state, cálculo de estabilidade %, latência sob carga com nota de Bufferbloat (`A+..F`), gráfico ao vivo (`SpeedChartWidget`) e histórico persistente (`SpeedHistoryDialog`).
+- **Assistente VLC & Cópia RTSP (`ui/vlc_install_dialog.py`):** Instalação em 1 clique multiplataforma quando VLC/FFplay não estão presentes e ação rápida de cópia RTSP nos menus de contexto, CFTV e Nmap.
+
+---
+*Blueprint oficial v2.14.0 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

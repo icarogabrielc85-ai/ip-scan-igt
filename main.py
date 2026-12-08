@@ -2740,11 +2740,27 @@ class MainWindow(QMainWindow):
         title = f"Câmera IP {target_ip or ''} — IP Scan IGT".strip()
         launched = launch_video_player(real_url, title=title)
         if not launched:
-            QMessageBox.warning(
-                self,
-                "Player de Vídeo",
-                f"Nem FFplay nem VLC foram encontrados no sistema para reproduzir o fluxo RTSP.\n\nInstale o VLC Media Player ou FFmpeg para reprodução direta.\n\nURL do Fluxo:\n{real_url}",
-            )
+            from ui.vlc_install_dialog import show_vlc_install_dialog
+            show_vlc_install_dialog(self, rtsp_url=real_url, is_dark=self.is_dark_mode)
+
+    def copy_rtsp_address(self, rec) -> str:
+        """Copia a URL RTSP (com resolução ONVIF quando aplicável) para a área de transferência."""
+        if not rec:
+            return ""
+        ip = getattr(rec, "ip", "")
+        rtsp_url = getattr(rec, "rtsp_url", "") or f"rtsp://{ip}:554/"
+        if rec and (not getattr(rec, "rtsp_url", "") or rtsp_url.endswith(":554/") or rtsp_url.endswith(":554")):
+            try:
+                from core.onvif_engine import get_onvif_stream_uri
+                resolved = get_onvif_stream_uri(ip)
+                if resolved:
+                    rtsp_url = resolved
+                    rec.rtsp_url = resolved
+            except Exception:
+                pass
+        QApplication.clipboard().setText(rtsp_url)
+        self.lbl_stats.setText(f"Endereço RTSP copiado para a área de transferência: {rtsp_url}")
+        return rtsp_url
 
     def on_tree_item_double_clicked(self, item: QTreeWidgetItem, column: int):
         # Se o usuário deu duplo-clique na coluna 2 (Apelido) de um item principal, abre edição direta na célula
@@ -2790,6 +2806,8 @@ class MainWindow(QMainWindow):
         item = self.tree.itemAt(pos)
         if not item:
             return
+        if item.parent() is not None:
+            item = item.parent()
         ip = item.data(2, Qt.UserRole)
         if not ip or ip not in self.records:
             return
@@ -2801,9 +2819,11 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
 
         a_rtsp = None
+        a_copy_rtsp = None
         a_cam_cfg = None
         if rec.rtsp_url or 554 in rec.open_ports:
             a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
+            a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
             a_cam_cfg = menu.addAction(tr("config_video"))
 
         a_onvif = None
@@ -2845,6 +2865,8 @@ class MainWindow(QMainWindow):
             self.add_record_to_favorites(rec)
         elif a_rtsp and action == a_rtsp:
             self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
+        elif a_copy_rtsp and action == a_copy_rtsp:
+            self.copy_rtsp_address(rec)
         elif a_cam_cfg and action == a_cam_cfg:
             self.open_camera_config_dialog()
         elif a_onvif and action == a_onvif:
@@ -2887,6 +2909,8 @@ class MainWindow(QMainWindow):
         item = self.fav_tree.itemAt(pos)
         if not item:
             return
+        if item.parent() is not None:
+            item = item.parent()
         ip = item.data(2, Qt.UserRole)
         if not ip or ip not in self.fav_records:
             return
@@ -2897,9 +2921,11 @@ class MainWindow(QMainWindow):
         a_remove = menu.addAction(f"★ {tr('ctx_remove_fav')}")
         menu.addSeparator()
         a_rtsp = None
+        a_copy_rtsp = None
         a_cam_cfg = None
         if rec.rtsp_url or 554 in rec.open_ports:
             a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
+            a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
             a_cam_cfg = menu.addAction(tr("config_video"))
         a_nmap = menu.addAction(f"🔍 {tr('ctx_nmap')}")
         a_switch_port = menu.addAction(f"🔌 {tr('ctx_switch_port', 'Identificar Porta no Switch (LLDP / CDP)...')}")
@@ -2923,6 +2949,8 @@ class MainWindow(QMainWindow):
             self.remove_favorite_ip(rec.ip)
         elif a_rtsp and action == a_rtsp:
             self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
+        elif a_copy_rtsp and action == a_copy_rtsp:
+            self.copy_rtsp_address(rec)
         elif a_cam_cfg and action == a_cam_cfg:
             self.open_camera_config_dialog()
         elif action == a_nmap:
@@ -3169,6 +3197,14 @@ class MainWindow(QMainWindow):
         a_nmap = menu.addAction(f"🔍 {tr('ctx_nmap')}")
         a_switch_port = menu.addAction(f"🔌 {tr('ctx_switch_port', 'Identificar Porta no Switch (LLDP / CDP)...')}")
         menu.addSeparator()
+
+        a_rtsp = None
+        a_copy_rtsp = None
+        if rec.rtsp_url or 554 in rec.open_ports:
+            a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
+            a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
+            menu.addSeparator()
+
         a_http = menu.addAction(tr("ctx_open_http"))
         a_https = menu.addAction(tr("ctx_open_https"))
         a_ssh = menu.addAction(f"💻 {tr('ctx_ssh')}")
@@ -3184,6 +3220,10 @@ class MainWindow(QMainWindow):
             self.open_nmap_dialog(rec.ip, rec.hostname)
         elif action == a_switch_port:
             self.open_lldp_switch_dialog(target_ip=rec.ip)
+        elif a_rtsp and action == a_rtsp:
+            self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
+        elif a_copy_rtsp and action == a_copy_rtsp:
+            self.copy_rtsp_address(rec)
         elif action == a_http:
             QDesktopServices.openUrl(QUrl(f"http://{rec.ip}/"))
         elif action == a_https:

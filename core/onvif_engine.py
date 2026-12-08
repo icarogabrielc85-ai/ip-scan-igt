@@ -287,6 +287,15 @@ def find_video_player(preferred: str = "auto") -> Tuple[Optional[str], str]:
             vlc_path = c
             break
 
+    if not vlc_path and shutil.which("flatpak"):
+        for fp_dir in [
+            "/var/lib/flatpak/app/org.videolan.VLC",
+            os.path.expanduser("~/.local/share/flatpak/app/org.videolan.VLC"),
+        ]:
+            if os.path.isdir(fp_dir):
+                vlc_path = "flatpak:org.videolan.VLC"
+                break
+
     if preferred == "vlc" and vlc_path:
         return vlc_path, "vlc"
     if preferred == "ffplay" and ffplay_path:
@@ -299,7 +308,23 @@ def find_video_player(preferred: str = "auto") -> Tuple[Optional[str], str]:
     return None, ""
 
 
-def launch_video_player(rtsp_url: str, title: str = "Câmera IP — IP Scan IGT") -> bool:
+def is_vlc_installed() -> bool:
+    """Returns True if VLC Media Player (native, snap, or flatpak) is installed."""
+    path, ptype = find_video_player(preferred="vlc")
+    return ptype == "vlc"
+
+
+def is_ffplay_installed() -> bool:
+    """Returns True if FFplay is installed."""
+    path, ptype = find_video_player(preferred="ffplay")
+    return ptype == "ffplay"
+
+
+def launch_video_player(
+    rtsp_url: str,
+    title: str = "Câmera IP — IP Scan IGT",
+    preferred_override: Optional[str] = None,
+) -> bool:
     """
     Launches ffplay or vlc with the given RTSP URL applying configured viewing resolution
     and latency parameters. Returns True if a player was launched.
@@ -312,7 +337,7 @@ def launch_video_player(rtsp_url: str, title: str = "Câmera IP — IP Scan IGT"
         cfg = {}
         width, height = 800, 600
 
-    preferred = cfg.get("player", "auto")
+    preferred = preferred_override or cfg.get("player", "auto")
     transport = cfg.get("transport", "tcp")
     low_latency = cfg.get("low_latency", True)
     auto_exit = cfg.get("auto_exit", True)
@@ -333,6 +358,16 @@ def launch_video_player(rtsp_url: str, title: str = "Câmera IP — IP Scan IGT"
             if width and height and width > 0 and height > 0:
                 cmd += ["-x", str(width), "-y", str(height)]
             cmd += ["-window_title", title, rtsp_url]
+        elif player_path.startswith("flatpak:"):
+            app_id = player_path.split(":", 1)[1]
+            cmd = ["flatpak", "run", app_id]
+            if transport == "tcp":
+                cmd += ["--rtsp-tcp"]
+            if low_latency:
+                cmd += ["--network-caching=300"]
+            if width and height and width > 0 and height > 0:
+                cmd += [f"--width={width}", f"--height={height}"]
+            cmd += [rtsp_url]
         else:
             cmd = [player_path]
             if transport == "tcp":
@@ -343,7 +378,10 @@ def launch_video_player(rtsp_url: str, title: str = "Câmera IP — IP Scan IGT"
                 cmd += [f"--width={width}", f"--height={height}"]
             cmd += [rtsp_url]
 
-        subprocess.Popen(cmd)
+        popen_kwargs = {}
+        if IS_WINDOWS and player_type == "ffplay" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        subprocess.Popen(cmd, **popen_kwargs)
         return True
     except Exception as e:
         print("Error launching video player:", e)
