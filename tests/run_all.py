@@ -30,6 +30,7 @@ CORE_TESTS = [
     "tests/test_user_flow.py",
     "tests/test_audit_regressions.py",
     "tests/test_vlc_rtsp.py",
+    "tests/test_rtsp_credentials.py",
 ]
 
 STRESS_TEST = "tests/stress_test_50_cycles.py"

@@ -1,4 +1,4 @@
-# 🔍 IP Scan IGT (Linux & Windows) — v2.14.1
+# 🔍 IP Scan IGT (Linux & Windows) — v2.15.0
 
 **IP Scan IGT** é uma ferramenta gráfica profissional de escaneamento, auditoria, segurança e diagnóstico de redes locais (LAN) inspirada no *Advanced IP Scanner*, desenvolvida em **Python 3** e **PyQt5** com suporte nativo multiplataforma (**Linux** e **Windows 10/11**).
 
@@ -16,7 +16,7 @@
 - **📊 Auditoria de Infraestrutura via SNMP (UDP 161 em Python Puro):** Extração de `sysDescr`, `sysName`, `sysUpTime`, contagem de interfaces de switches gerenciáveis e níveis de toner/páginas de impressoras (Printer-MIB).
 - **🔌 Identificador Visual de Porta de Switch (LLDP / CDP / SNMP):** Painel frontal 1U de switch em rack de 19" (8, 16, 24 ou 48 portas), status de links (UP/DOWN), portas SFP+ e captura L2 via `ipscan-l2-sniffer` (`CAP_NET_RAW`) ou auditoria SNMP/Web.
 - **⚡ Diagnóstico de Cabo (TDR/PAM-5) & Wi-Fi 4/5/6/7:** Janelas dedicadas em tela cheia para medição física de cabo Ethernet pela NIC local e auditoria de sinal RSSI, SNR e espectro Wi-Fi.
-- **👁️ Suíte CFTV Completa (SADP, ONVIF, ISAPI, Multicast IP, Recuperação & Hardware):** Descoberta L2/Multicast mesmo fora da faixa IP com classificação crescente/decrescente e organização de colunas idêntica à tela principal, alteração de IP via MAC multicast, Reset Básico/Completo via ISAPI, Reset via ONVIF (`SetSystemFactoryDefault`), recuperação oficial de senha (`EncryptString` + exportação XML/dossiê), guias de hardware/TFTP/SPI e **Configurador IE / Edge (Modo IE)** integrado (e standalone `CameraIE_Configurador_IGT.exe` no Windows).
+- **👁️ Suíte CFTV Completa (SADP, ONVIF, ISAPI, Banco de Senhas RTSP, Multi-Câmeras, Recuperação & Hardware):** Descoberta L2/Multicast mesmo fora da faixa IP com classificação crescente/decrescente, **Banco de Senhas RTSP (SQLite)** com auto-autenticação Basic/Digest por cliente/fabricante, **Visualizador Multi-Câmeras (Mosaico em Grade & Playlist `.m3u` em Substream)**, alteração de IP via MAC multicast, Reset Básico/Completo via ISAPI, Reset via ONVIF (`SetSystemFactoryDefault`), recuperação oficial de senha (`EncryptString` + exportação XML/dossiê), guias de hardware/TFTP/SPI e **Configurador IE / Edge (Modo IE)** integrado.
 - **📡 Descoberta UPnP / SSDP (UDP 1900) & Traceroute Visual (TTL):** Extração de fabricante, modelo e serial de Smart TVs e IoT + grafo visual de latência salto a salto.
 - **📈 Osciloscópio de Ping Sub-Milissegundo:** Gráfico dinâmico contínuo de latência e jitter para diagnóstico instantâneo.
 - **🔍 Auditoria Avançada com Nmap & Catálogo de 605 Scripts NSE:** Perfis rápidos sem necessidade de root (`-sT`), presets de 1 clique, tradução dinâmica multilíngue e streaming assíncrono de terminal.
@@ -61,19 +61,19 @@ executar_windows.bat
 
 ---
 
-## 📦 Downloads Oficiais Pré-Compilados (Releases v2.14.1)
+## 📦 Downloads Oficiais Pré-Compilados (Releases v2.15.0)
 
 Baixe os instaladores prontos direto na aba **[Releases](https://github.com/icarogabrielc85-ai/ip-scan-igt/releases)**:
 
 ### 🐧 Para Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Kali):
-- **`ipscan-igt_2.14.1_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
+- **`ipscan-igt_2.15.0_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
   ```bash
-  sudo apt install ./ipscan-igt_2.14.1_amd64.deb
+  sudo apt install ./ipscan-igt_2.15.0_amd64.deb
   ```
 - **`IPScanIGT`** — Executável binário portátil x64 autônomo para qualquer distribuição Linux.
 
 ### 🪟 Para Windows 10 e Windows 11:
-- **`IPScanIGT-Setup-2.14.1.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
+- **`IPScanIGT-Setup-2.15.0.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
 - **`IPScanIGT.msi`** — Instalador corporativo padrão WiX MSI.
 - **`IPScanIGT.exe`** — Executável portátil standalone (executa direto sem instalação).
 - **`CameraIE_Configurador_IGT.exe`** — Configurador standalone com elevação UAC para ativar IE / Microsoft Edge (Modo IE), ActiveX, Sites Confiáveis e restaurar padrão para câmeras.

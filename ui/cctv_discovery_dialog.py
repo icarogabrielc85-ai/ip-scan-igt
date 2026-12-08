@@ -349,6 +349,10 @@ class CctvDiscoveryDialog(QDialog):
         self.btn_copy_rtsp.clicked.connect(self.copy_selected_rtsp)
         act_row.addWidget(self.btn_copy_rtsp)
 
+        self.btn_rtsp_db = QPushButton("🔑 Senhas / Multi-View")
+        self.btn_rtsp_db.clicked.connect(self.open_rtsp_wall_dialog)
+        act_row.addWidget(self.btn_rtsp_db)
+
         self.btn_copy_csv = QPushButton("📄 Copiar CSV")
         self.btn_copy_csv.clicked.connect(self.copy_all_csv)
         act_row.addWidget(self.btn_copy_csv)
@@ -1087,23 +1091,92 @@ class CctvDiscoveryDialog(QDialog):
         scheme = "https" if port == 443 else "http"
         QDesktopServices.openUrl(QUrl(f"{scheme}://{dev.ip}:{port}"))
 
+    def open_rtsp_wall_dialog(self) -> None:
+        from ui.rtsp_credentials_dialog import RtspCredentialsDialog
+        cams = [
+            {
+                "ip": d.ip,
+                "mac": d.mac,
+                "vendor": d.model or d.protocol or "Câmera IP",
+                "rtsp_url": f"rtsp://{d.ip}:{d.rtsp_port or 554}/Streaming/Channels/101",
+            }
+            for d in self._filtered_devices
+            if d.ip
+        ]
+        dlg = RtspCredentialsDialog(self, cameras=cams, is_dark=self.is_dark, initial_tab=2 if cams else 0)
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
     def watch_selected_rtsp(self) -> None:
         rows = sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
         if not rows:
-            QMessageBox.information(self, "Assistir RTSP", "Selecione uma câmera na tabela.")
+            QMessageBox.information(self, "Assistir RTSP", "Selecione uma ou mais câmeras na tabela.")
             return
+
+        from core.rtsp_credentials_db import resolve_authenticated_rtsp
+        from core.onvif_engine import get_onvif_stream_uri, launch_multi_rtsp_wall, launch_video_player
+
+        if len(rows) > 1:
+            entries = []
+            for r in rows:
+                dev = self._filtered_devices[r]
+                if not dev.ip:
+                    continue
+                base = f"rtsp://{dev.ip}:{dev.rtsp_port or 554}/Streaming/Channels/101"
+                auth_res = resolve_authenticated_rtsp(
+                    ip=dev.ip,
+                    base_url=base,
+                    mac=dev.mac,
+                    vendor=dev.model or dev.protocol,
+                    auto_probe=True,
+                    substream=True,
+                    timeout=0.9,
+                )
+                entries.append((f"{dev.ip} — {dev.model or 'Câmera'}", auth_res.get("url") or base))
+            if not entries:
+                return
+            screen = QApplication.primaryScreen()
+            geo = screen.availableGeometry() if screen else None
+            rect = (geo.x(), geo.y(), geo.width(), geo.height()) if geo else (0, 0, 1920, 1080)
+            cnt, _ = launch_multi_rtsp_wall(entries, screen_rect=rect, mode="grid", mute=True)
+            if cnt == 0:
+                from ui.vlc_install_dialog import show_vlc_install_dialog
+                show_vlc_install_dialog(self, rtsp_url=entries[0][1], is_dark=self.is_dark)
+            return
+
         dev = self._filtered_devices[rows[0]]
         if not dev.ip:
             return
         url = f"rtsp://{dev.ip}:{dev.rtsp_port or 554}/Streaming/Channels/101"
         try:
-            from core.onvif_engine import get_onvif_stream_uri
             resolved = get_onvif_stream_uri(dev.ip)
             if resolved:
                 url = resolved
         except Exception:
             pass
-        from core.onvif_engine import launch_video_player
+        auth_res = resolve_authenticated_rtsp(
+            ip=dev.ip,
+            base_url=url,
+            mac=dev.mac,
+            vendor=dev.model or dev.protocol,
+            auto_probe=True,
+            timeout=0.9,
+        )
+        if auth_res.get("url"):
+            url = auth_res["url"]
+        if auth_res.get("status_code") == 401 and not auth_res.get("authenticated"):
+            from ui.rtsp_credentials_dialog import QuickCameraCredDialog
+            cred_dlg = QuickCameraCredDialog(
+                self, ip=dev.ip, mac=dev.mac, vendor=dev.model or dev.protocol, rtsp_url=url, is_dark=self.is_dark
+            )
+            try:
+                if cred_dlg.exec_() == QDialog.Accepted and cred_dlg.result_url:
+                    url = cred_dlg.result_url
+            finally:
+                cred_dlg.deleteLater()
+
         title = f"Câmera IP {dev.ip} — IP Scan IGT"
         launched = launch_video_player(url, title=title)
         if not launched:
@@ -1114,12 +1187,16 @@ class CctvDiscoveryDialog(QDialog):
         row = self.table.rowAt(pos.y())
         if row < 0 or row >= len(self._filtered_devices):
             return
-        self.table.selectRow(row)
+        selected_rows = sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
+        if row not in selected_rows:
+            self.table.selectRow(row)
         dev = self._filtered_devices[row]
 
         menu = QMenu(self)
         a_copy_rtsp = menu.addAction("📋 Copiar Endereço RTSP")
-        a_watch = menu.addAction("🎬 Assistir RTSP (VLC)")
+        a_watch = menu.addAction("🎬 Assistir RTSP (VLC / Grade)" if len(selected_rows) > 1 else "🎬 Assistir RTSP (VLC)")
+        a_cred = menu.addAction("🔑 Definir Senha RTSP desta Câmera...")
+        a_wall = menu.addAction("📺 Mosaico Multi-Câmeras / Banco de Senhas...")
         menu.addSeparator()
         a_web = menu.addAction("🌐 Abrir Web (HTTP)")
         a_send = menu.addAction("➕ Enviar p/ Tabela Principal")
@@ -1137,6 +1214,18 @@ class CctvDiscoveryDialog(QDialog):
             self.copy_selected_rtsp()
         elif act == a_watch:
             self.watch_selected_rtsp()
+        elif act == a_cred:
+            from ui.rtsp_credentials_dialog import QuickCameraCredDialog
+            dlg = QuickCameraCredDialog(
+                self, ip=dev.ip, mac=dev.mac, vendor=dev.model or dev.protocol,
+                rtsp_url=f"rtsp://{dev.ip}:{dev.rtsp_port or 554}/Streaming/Channels/101", is_dark=self.is_dark
+            )
+            try:
+                dlg.exec_()
+            finally:
+                dlg.deleteLater()
+        elif act == a_wall:
+            self.open_rtsp_wall_dialog()
         elif act == a_web:
             self.open_selected_web()
         elif act == a_send:
@@ -1159,8 +1248,19 @@ class CctvDiscoveryDialog(QDialog):
         if not dev.ip:
             return
         url = f"rtsp://{dev.ip}:{dev.rtsp_port or 554}/Streaming/Channels/101"
+        masked = url
+        try:
+            from core.rtsp_credentials_db import resolve_authenticated_rtsp, strip_rtsp_credentials
+            auth_res = resolve_authenticated_rtsp(
+                ip=dev.ip, base_url=url, mac=dev.mac, vendor=dev.model or dev.protocol, auto_probe=False
+            )
+            if auth_res.get("url"):
+                url = auth_res["url"]
+                masked = auth_res.get("masked_url") or strip_rtsp_credentials(url, mask=True)
+        except Exception:
+            pass
         QApplication.clipboard().setText(url)
-        self.lbl_status.setText(f"RTSP copiado: {url}")
+        self.lbl_status.setText(f"RTSP copiado: {masked}")
 
     def copy_all_csv(self) -> None:
         if not self._filtered_devices:

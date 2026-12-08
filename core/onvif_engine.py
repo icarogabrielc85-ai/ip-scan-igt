@@ -9,7 +9,7 @@ import time
 import urllib.parse
 import urllib.request
 import uuid
-from typing import Dict, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from core.config_paths import get_project_root
 
@@ -386,3 +386,108 @@ def launch_video_player(
     except Exception as e:
         print("Error launching video player:", e)
         return False
+
+
+def launch_multi_rtsp_wall(
+    entries: List[Tuple[str, str]],
+    screen_rect: Optional[Tuple[int, int, int, int]] = None,
+    mode: str = "grid",
+    mute: bool = True,
+) -> Tuple[int, str]:
+    """
+    Launches multiple RTSP camera streams simultaneously:
+    - mode='grid': opens positioned mosaic grid windows using ffplay (preferred) or VLC.
+    - mode='playlist': writes a temporary .m3u playlist and opens it in VLC (or ffplay fallback).
+    Returns (launched_count, player_used).
+    """
+    valid = [(lbl, url) for lbl, url in entries if (url or "").strip()]
+    if not valid:
+        return 0, ""
+
+    from core.rtsp_credentials_db import compute_grid_geometry, write_temp_m3u_playlist
+
+    try:
+        from ui.video_config_dialog import get_video_config
+        cfg = get_video_config()
+    except Exception:
+        cfg = {}
+
+    transport = cfg.get("transport", "tcp")
+    low_latency = cfg.get("low_latency", True)
+    popen_kwargs = {}
+    if IS_WINDOWS and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    if mode == "playlist":
+        vlc_path, _ = find_video_player(preferred="vlc")
+        if vlc_path:
+            m3u_path = write_temp_m3u_playlist(valid)
+            if vlc_path.startswith("flatpak:"):
+                app_id = vlc_path.split(":", 1)[1]
+                cmd = ["flatpak", "run", app_id]
+            else:
+                cmd = [vlc_path]
+            if transport == "tcp":
+                cmd += ["--rtsp-tcp"]
+            if low_latency:
+                cmd += ["--network-caching=300"]
+            if mute:
+                cmd += ["--no-audio"]
+            cmd += [m3u_path]
+            try:
+                subprocess.Popen(cmd)
+                return len(valid), "vlc-playlist"
+            except Exception:
+                return 0, ""
+        # Fallback if only ffplay exists
+        mode = "grid"
+
+    # Grid mode: prefer ffplay because it supports exact (-left, -top, -x, -y) mosaic positioning
+    ff_path, ff_type = find_video_player(preferred="ffplay")
+    vlc_path, vlc_type = find_video_player(preferred="vlc")
+    use_ffplay = ff_type == "ffplay" and ff_path
+    use_vlc = (not use_ffplay) and vlc_type == "vlc" and vlc_path
+    if not use_ffplay and not use_vlc:
+        return 0, ""
+
+    rect = screen_rect or (0, 0, 1920, 1080)
+    rects = compute_grid_geometry(len(valid), rect)
+    launched = 0
+
+    for (label, url), (x, y, w, h) in zip(valid, rects):
+        try:
+            if use_ffplay:
+                cmd = [
+                    ff_path,
+                    "-left", str(x),
+                    "-top", str(y),
+                    "-x", str(w),
+                    "-y", str(h),
+                ]
+                if transport in ("tcp", "udp"):
+                    cmd += ["-rtsp_transport", transport]
+                if low_latency:
+                    cmd += ["-fflags", "nobuffer", "-flags", "low_delay", "-framedrop", "-infbuf"]
+                if mute:
+                    cmd += ["-an"]
+                cmd += ["-window_title", label or "Câmera IP", url]
+                subprocess.Popen(cmd, **popen_kwargs)
+                launched += 1
+            else:
+                if vlc_path.startswith("flatpak:"):
+                    cmd = ["flatpak", "run", vlc_path.split(":", 1)[1]]
+                else:
+                    cmd = [vlc_path]
+                if transport == "tcp":
+                    cmd += ["--rtsp-tcp"]
+                if low_latency:
+                    cmd += ["--network-caching=300"]
+                if mute:
+                    cmd += ["--no-audio"]
+                cmd += [f"--width={w}", f"--height={h}", f"--meta-title={label}", url]
+                subprocess.Popen(cmd)
+                launched += 1
+        except Exception:
+            pass
+
+    return launched, ("ffplay" if use_ffplay else "vlc")

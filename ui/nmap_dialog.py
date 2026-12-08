@@ -1341,6 +1341,21 @@ class NmapDialog(QDialog):
                 rtsp_url = resolved
         except Exception:
             pass
+        try:
+            from core.rtsp_credentials_db import resolve_authenticated_rtsp
+            auth_res = resolve_authenticated_rtsp(ip=target, base_url=rtsp_url, auto_probe=True, timeout=0.9)
+            if auth_res.get("url"):
+                rtsp_url = auth_res["url"]
+            if auth_res.get("status_code") == 401 and not auth_res.get("authenticated") and target:
+                from ui.rtsp_credentials_dialog import QuickCameraCredDialog
+                cred_dlg = QuickCameraCredDialog(self, ip=target, rtsp_url=rtsp_url, is_dark=getattr(self, "is_dark", False))
+                try:
+                    if cred_dlg.exec_() == QDialog.Accepted and cred_dlg.result_url:
+                        rtsp_url = cred_dlg.result_url
+                finally:
+                    cred_dlg.deleteLater()
+        except Exception:
+            pass
 
         from core.onvif_engine import launch_video_player
         title = f"Câmera IP {target} — IP Scan IGT"
@@ -1359,11 +1374,20 @@ class NmapDialog(QDialog):
                 rtsp_url = resolved
         except Exception:
             pass
+        masked = rtsp_url
+        try:
+            from core.rtsp_credentials_db import resolve_authenticated_rtsp, strip_rtsp_credentials
+            auth_res = resolve_authenticated_rtsp(ip=target, base_url=rtsp_url, auto_probe=False)
+            if auth_res.get("url"):
+                rtsp_url = auth_res["url"]
+                masked = auth_res.get("masked_url") or strip_rtsp_credentials(rtsp_url, mask=True)
+        except Exception:
+            pass
         QApplication.clipboard().setText(rtsp_url)
         QMessageBox.information(
             self,
             "RTSP Copiado",
-            f"Endereço RTSP copiado com sucesso para a área de transferência:\n\n{rtsp_url}",
+            f"Endereço RTSP copiado com sucesso para a área de transferência:\n\n{masked}",
         )
 
     def launch_web_browser(self):

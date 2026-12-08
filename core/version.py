@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.14.1"
+APP_VERSION = "2.15.0"
 APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.15.0",
+        "date": "08/12/2026",
+        "title": "Banco de Senhas RTSP (SQLite), Auto-Autenticação Basic/Digest & Visualizador Multi-Câmeras (Mosaico / Playlist .m3u)",
+        "notes": [
+            "Novo motor `core/rtsp_credentials_db.py` em SQLite local (`rtsp_credentials.db`) com perfis de credenciais por cliente/grupo/fabricante e prioridade, vínculos persistentes por MAC/IP, importação/exportação JSON, codificação segura de caracteres especiais na URL e conversão automática Main Stream ↔ Substream.",
+            "Autenticação RTSP real em Python puro (`test_rtsp_auth` RFC 2326 Basic e MD5 Digest) com detecção automática (`resolve_authenticated_rtsp`): ao abrir uma câmera, testa o vínculo salvo e os perfis do banco por fabricante/prioridade e grava automaticamente o vínculo quando autenticado.",
+            "Nova janela `ui/rtsp_credentials_dialog.py` (Perfis de Senhas, Câmeras Vinculadas e Multi-Câmeras) + `launch_multi_rtsp_wall` em `core/onvif_engine.py` para abrir dezenas de câmeras juntas em Grade (Mosaico posicionado via FFplay/VLC) ou Playlist VLC `.m3u`, além do prompt rápido `QuickCameraCredDialog` integrado na tela principal, CFTV/SADP, Configuração de Vídeo e Nmap.",
+        ],
+    },
     {
         "version": "v2.14.1",
         "date": "08/12/2026",

@@ -249,6 +249,11 @@ class VideoConfigDialog(QDialog):
         btn_reset.setStyleSheet("color: #94a3b8;")
         btn_reset.clicked.connect(self.reset_to_defaults)
         btn_box.addWidget(btn_reset)
+
+        btn_rtsp_db = QPushButton("🔑 Senhas RTSP...")
+        btn_rtsp_db.setFixedHeight(34)
+        btn_rtsp_db.clicked.connect(self._open_rtsp_db)
+        btn_box.addWidget(btn_rtsp_db)
         btn_box.addStretch()
 
         btn_cancel = QPushButton("Cancelar")
@@ -333,6 +338,15 @@ class VideoConfigDialog(QDialog):
         self.chk_latency.setChecked(cfg.get("low_latency", True))
         self.chk_autoexit.setChecked(cfg.get("auto_exit", True))
         self.on_preset_changed()
+
+    def _open_rtsp_db(self):
+        from ui.rtsp_credentials_dialog import RtspCredentialsDialog
+        is_dark = getattr(self.parent(), "is_dark_mode", False) if self.parent() else False
+        dlg = RtspCredentialsDialog(self, is_dark=is_dark)
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def reset_to_defaults(self):
         idx = self.combo_res.findData(DEFAULT_VIDEO_CONFIG["resolution_preset"])

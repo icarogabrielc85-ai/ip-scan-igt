@@ -674,6 +674,10 @@ class MainWindow(QMainWindow):
         self.act_video_cfg.triggered.connect(self.open_camera_config_dialog)
         self.menu_tools.addAction(self.act_video_cfg)
 
+        self.act_rtsp_db = QAction("🔑 Banco de Senhas RTSP / Multi-Câmeras...", self)
+        self.act_rtsp_db.triggered.connect(self.open_rtsp_credentials_dialog)
+        self.menu_tools.addAction(self.act_rtsp_db)
+
         self.menu_tools.addSeparator()
         self.act_net_test = QAction(tr("internet_test"), self)
         self.act_net_test.triggered.connect(self.open_internet_test_dialog)
@@ -2715,13 +2719,58 @@ class MainWindow(QMainWindow):
         finally:
             self._updating_tree_node = False
 
+    def _collect_rtsp_cameras(self) -> list:
+        """Collects all discovered RTSP/ONVIF cameras from results and favorites."""
+        seen = set()
+        cams = []
+        for pool in (self.records, self.fav_records):
+            for ip, rec in pool.items():
+                if ip in seen:
+                    continue
+                if rec.rtsp_url or 554 in getattr(rec, "open_ports", []):
+                    seen.add(ip)
+                    cams.append({
+                        "ip": ip,
+                        "mac": getattr(rec, "mac", ""),
+                        "vendor": getattr(rec, "vendor", "") or getattr(rec, "hostname", ""),
+                        "rtsp_url": getattr(rec, "rtsp_url", "") or f"rtsp://{ip}:554/",
+                    })
+        return cams
+
+    def open_rtsp_credentials_dialog(self, initial_tab: int = 0):
+        from ui.rtsp_credentials_dialog import RtspCredentialsDialog
+        cams = self._collect_rtsp_cameras()
+        dlg = RtspCredentialsDialog(self, cameras=cams, is_dark=self.is_dark_mode, initial_tab=initial_tab)
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
+    def open_quick_rtsp_cred_dialog(self, rec) -> str:
+        from ui.rtsp_credentials_dialog import QuickCameraCredDialog
+        dlg = QuickCameraCredDialog(
+            self,
+            ip=getattr(rec, "ip", ""),
+            mac=getattr(rec, "mac", ""),
+            vendor=getattr(rec, "vendor", ""),
+            rtsp_url=getattr(rec, "rtsp_url", ""),
+            is_dark=self.is_dark_mode,
+        )
+        try:
+            if dlg.exec_() == QDialog.Accepted and dlg.result_url:
+                return dlg.result_url
+            return ""
+        finally:
+            dlg.deleteLater()
+
     def launch_rtsp_stream(self, rtsp_url: str, ip: str = ""):
         target_ip = ip
         if not target_ip:
-            m = re.search(r"rtsp://([0-9\.]+)", rtsp_url)
+            m = re.search(r"rtsp://(?:[^@/]+@)?([0-9\.]+)", rtsp_url)
             if m:
                 target_ip = m.group(1)
 
+        rec = (self.records.get(target_ip) or self.fav_records.get(target_ip)) if target_ip else None
         real_url = rtsp_url
         # If URL is generic (ends with :554/ or missing path), resolve exact tokenized URI from camera ONVIF
         if target_ip and (not real_url or real_url.endswith(":554/") or real_url.endswith(":554")):
@@ -2730,11 +2779,41 @@ class MainWindow(QMainWindow):
                 resolved = get_onvif_stream_uri(target_ip)
                 if resolved:
                     real_url = resolved
-                    rec = self.records.get(target_ip) or self.fav_records.get(target_ip)
                     if rec:
                         rec.rtsp_url = resolved
             except Exception:
                 pass
+
+        # Resolve saved/auto-matched RTSP credentials from SQLite DB
+        try:
+            from core.rtsp_credentials_db import resolve_authenticated_rtsp
+            auth_res = resolve_authenticated_rtsp(
+                ip=target_ip,
+                base_url=real_url,
+                mac=getattr(rec, "mac", "") if rec else "",
+                vendor=getattr(rec, "vendor", "") if rec else "",
+                auto_probe=True,
+                timeout=0.9,
+            )
+            if auth_res.get("url"):
+                real_url = auth_res["url"]
+            if auth_res.get("status_code") == 401 and not auth_res.get("authenticated") and target_ip:
+                from ui.rtsp_credentials_dialog import QuickCameraCredDialog
+                cred_dlg = QuickCameraCredDialog(
+                    self,
+                    ip=target_ip,
+                    mac=getattr(rec, "mac", "") if rec else "",
+                    vendor=getattr(rec, "vendor", "") if rec else "",
+                    rtsp_url=real_url,
+                    is_dark=self.is_dark_mode,
+                )
+                try:
+                    if cred_dlg.exec_() == QDialog.Accepted and cred_dlg.result_url:
+                        real_url = cred_dlg.result_url
+                finally:
+                    cred_dlg.deleteLater()
+        except Exception:
+            pass
 
         from core.onvif_engine import launch_video_player
         title = f"Câmera IP {target_ip or ''} — IP Scan IGT".strip()
@@ -2744,7 +2823,7 @@ class MainWindow(QMainWindow):
             show_vlc_install_dialog(self, rtsp_url=real_url, is_dark=self.is_dark_mode)
 
     def copy_rtsp_address(self, rec) -> str:
-        """Copia a URL RTSP (com resolução ONVIF quando aplicável) para a área de transferência."""
+        """Copia a URL RTSP (com resolução ONVIF e credencial salva quando aplicável) para a área de transferência."""
         if not rec:
             return ""
         ip = getattr(rec, "ip", "")
@@ -2758,8 +2837,23 @@ class MainWindow(QMainWindow):
                     rec.rtsp_url = resolved
             except Exception:
                 pass
+        masked_display = rtsp_url
+        try:
+            from core.rtsp_credentials_db import resolve_authenticated_rtsp, strip_rtsp_credentials
+            auth_res = resolve_authenticated_rtsp(
+                ip=ip,
+                base_url=rtsp_url,
+                mac=getattr(rec, "mac", ""),
+                vendor=getattr(rec, "vendor", ""),
+                auto_probe=False,
+            )
+            if auth_res.get("url"):
+                rtsp_url = auth_res["url"]
+                masked_display = auth_res.get("masked_url") or strip_rtsp_credentials(rtsp_url, mask=True)
+        except Exception:
+            pass
         QApplication.clipboard().setText(rtsp_url)
-        self.lbl_stats.setText(f"Endereço RTSP copiado para a área de transferência: {rtsp_url}")
+        self.lbl_stats.setText(f"Endereço RTSP copiado para a área de transferência: {masked_display}")
         return rtsp_url
 
     def on_tree_item_double_clicked(self, item: QTreeWidgetItem, column: int):
@@ -2820,10 +2914,14 @@ class MainWindow(QMainWindow):
 
         a_rtsp = None
         a_copy_rtsp = None
+        a_rtsp_cred = None
+        a_rtsp_wall = None
         a_cam_cfg = None
         if rec.rtsp_url or 554 in rec.open_ports:
             a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
             a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
+            a_rtsp_cred = menu.addAction("🔑 Definir Senha RTSP desta Câmera...")
+            a_rtsp_wall = menu.addAction("📺 Ver Multi-Câmeras / Banco de Senhas...")
             a_cam_cfg = menu.addAction(tr("config_video"))
 
         a_onvif = None
@@ -2867,6 +2965,10 @@ class MainWindow(QMainWindow):
             self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
         elif a_copy_rtsp and action == a_copy_rtsp:
             self.copy_rtsp_address(rec)
+        elif a_rtsp_cred and action == a_rtsp_cred:
+            self.open_quick_rtsp_cred_dialog(rec)
+        elif a_rtsp_wall and action == a_rtsp_wall:
+            self.open_rtsp_credentials_dialog(initial_tab=2)
         elif a_cam_cfg and action == a_cam_cfg:
             self.open_camera_config_dialog()
         elif a_onvif and action == a_onvif:
@@ -2922,10 +3024,14 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         a_rtsp = None
         a_copy_rtsp = None
+        a_rtsp_cred = None
+        a_rtsp_wall = None
         a_cam_cfg = None
         if rec.rtsp_url or 554 in rec.open_ports:
             a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
             a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
+            a_rtsp_cred = menu.addAction("🔑 Definir Senha RTSP desta Câmera...")
+            a_rtsp_wall = menu.addAction("📺 Ver Multi-Câmeras / Banco de Senhas...")
             a_cam_cfg = menu.addAction(tr("config_video"))
         a_nmap = menu.addAction(f"🔍 {tr('ctx_nmap')}")
         a_switch_port = menu.addAction(f"🔌 {tr('ctx_switch_port', 'Identificar Porta no Switch (LLDP / CDP)...')}")
@@ -2951,6 +3057,10 @@ class MainWindow(QMainWindow):
             self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
         elif a_copy_rtsp and action == a_copy_rtsp:
             self.copy_rtsp_address(rec)
+        elif a_rtsp_cred and action == a_rtsp_cred:
+            self.open_quick_rtsp_cred_dialog(rec)
+        elif a_rtsp_wall and action == a_rtsp_wall:
+            self.open_rtsp_credentials_dialog(initial_tab=2)
         elif a_cam_cfg and action == a_cam_cfg:
             self.open_camera_config_dialog()
         elif action == a_nmap:
@@ -3200,9 +3310,11 @@ class MainWindow(QMainWindow):
 
         a_rtsp = None
         a_copy_rtsp = None
+        a_rtsp_cred = None
         if rec.rtsp_url or 554 in rec.open_ports:
             a_rtsp = menu.addAction(f"🎬 {tr('ctx_rtsp')}")
             a_copy_rtsp = menu.addAction(f"📋 {tr('ctx_copy_rtsp')}")
+            a_rtsp_cred = menu.addAction("🔑 Definir Senha RTSP...")
             menu.addSeparator()
 
         a_http = menu.addAction(tr("ctx_open_http"))
@@ -3224,6 +3336,8 @@ class MainWindow(QMainWindow):
             self.launch_rtsp_stream(rec.rtsp_url or f"rtsp://{rec.ip}:554/", ip=rec.ip)
         elif a_copy_rtsp and action == a_copy_rtsp:
             self.copy_rtsp_address(rec)
+        elif a_rtsp_cred and action == a_rtsp_cred:
+            self.open_quick_rtsp_cred_dialog(rec)
         elif action == a_http:
             QDesktopServices.openUrl(QUrl(f"http://{rec.ip}/"))
         elif action == a_https:
