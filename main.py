@@ -2818,12 +2818,23 @@ class MainWindow(QMainWindow):
         except Exception:
             pass
 
+        from core import onvif_engine
         from core.onvif_engine import launch_video_player
         from core.rtsp_credentials_db import strip_rtsp_credentials
         title = f"Câmera IP {target_ip or ''} — IP Scan IGT".strip()
-        if hasattr(self, "lbl_stats") and self.lbl_stats:
-            self.lbl_stats.setText(f"🎬 Abrindo stream RTSP: {strip_rtsp_credentials(real_url, mask=True)}")
+        masked = strip_rtsp_credentials(real_url, mask=True)
         launched = launch_video_player(real_url, title=title)
+        if launched and hasattr(self, "lbl_stats") and self.lbl_stats:
+            reason = getattr(onvif_engine, "LAST_LAUNCH_FALLBACK_REASON", "")
+            used_player = getattr(onvif_engine, "LAST_LAUNCHED_PLAYER", "")
+            if reason == "vlc_no_live555":
+                self.lbl_stats.setText(
+                    f"🎬 Abrindo stream RTSP via FFplay (VLC do sistema sem módulo RTSP/live555): {masked}"
+                )
+            elif used_player:
+                self.lbl_stats.setText(f"🎬 Abrindo stream RTSP ({used_player.upper()}): {masked}")
+            else:
+                self.lbl_stats.setText(f"🎬 Abrindo stream RTSP: {masked}")
         if not launched:
             from ui.vlc_install_dialog import show_vlc_install_dialog
             show_vlc_install_dialog(self, rtsp_url=real_url, is_dark=self.is_dark_mode)

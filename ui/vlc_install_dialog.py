@@ -66,7 +66,7 @@ def get_vlc_install_command() -> str:
     if family == "windows":
         return "winget install VideoLAN.VLC --accept-source-agreements --accept-package-agreements"
     elif family == "debian":
-        return "sudo apt update && sudo apt install -y vlc"
+        return "sudo apt update && sudo apt install -y ffmpeg vlc"
     elif family == "fedora":
         return "sudo dnf install -y vlc"
     elif family == "arch":
@@ -151,7 +151,7 @@ class VlcInstallThread(QThread):
                     "pkexec",
                     "bash",
                     "-c",
-                    "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y vlc",
+                    "DEBIAN_FRONTEND=noninteractive apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y ffmpeg vlc",
                 ]
             elif family == "fedora":
                 run_cmd = ["pkexec", "dnf", "install", "-y", "vlc"]

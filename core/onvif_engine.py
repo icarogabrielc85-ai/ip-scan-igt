@@ -15,6 +15,10 @@ from core.config_paths import build_clean_subprocess_env, get_project_root
 
 IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
+_VLC_RTSP_SUPPORT_CACHE: Dict[str, bool] = {}
+LAST_LAUNCHED_PLAYER: str = ""
+LAST_LAUNCH_FALLBACK_REASON: str = ""
+
 WS_DISCOVERY_PROBE = f"""<?xml version="1.0" encoding="utf-8"?>
 <Envelope xmlns="http://www.w3.org/2003/05/soap-envelope" xmlns:dn="http://www.onvif.org/ver10/network/wsdl" xmlns:wsa="http://schemas.xmlsoap.org/ws/2004/08/addressing">
   <Header>
@@ -232,10 +236,48 @@ def probe_rtsp(ip: str, port: int = 554, timeout: float = 1.2) -> Tuple[bool, st
         return False, ""
 
 
-def find_video_player(preferred: str = "auto") -> Tuple[Optional[str], str]:
+def vlc_supports_rtsp(vlc_path: Optional[str] = None) -> bool:
+    """
+    Returns True if the given VLC executable has the RTSP client module (live555) enabled.
+    Debian/Ubuntu/Tuxedo Linux builds compile VLC with `--disable-live555`, leaving
+    only satip/realrtsp which cannot open standard IP camera rtsp:// streams.
+    """
+    if IS_WINDOWS or sys.platform == "darwin":
+        return True
+    if not vlc_path:
+        vlc_path, ptype = find_video_player(preferred="vlc", require_rtsp=False)
+        if ptype != "vlc" or not vlc_path:
+            return False
+    if vlc_path.startswith("flatpak:") or "/snap/" in vlc_path:
+        return True
+    if vlc_path in _VLC_RTSP_SUPPORT_CACHE:
+        return _VLC_RTSP_SUPPORT_CACHE[vlc_path]
+
+    supported = True
+    try:
+        res = subprocess.run(
+            [vlc_path, "--list"],
+            capture_output=True,
+            text=True,
+            timeout=3.0,
+            env=build_clean_subprocess_env(),
+        )
+        out = ((res.stdout or "") + "\n" + (res.stderr or "")).lower()
+        if out.strip():
+            supported = "live555" in out
+    except Exception:
+        supported = True
+
+    _VLC_RTSP_SUPPORT_CACHE[vlc_path] = supported
+    return supported
+
+
+def find_video_player(preferred: str = "auto", require_rtsp: bool = True) -> Tuple[Optional[str], str]:
     """
     Finds the best video player available on the operating system.
     Returns (executable_path, player_type) where player_type is 'ffplay' or 'vlc' or (None, '').
+    When require_rtsp is True (default), skips Linux VLC builds compiled without live555 if possible
+    and falls back automatically to ffplay.
     """
     if IS_WINDOWS:
         ffplay_candidates = [
@@ -296,21 +338,39 @@ def find_video_player(preferred: str = "auto") -> Tuple[Optional[str], str]:
                 vlc_path = "flatpak:org.videolan.VLC"
                 break
 
-    if preferred == "vlc" and vlc_path:
-        return vlc_path, "vlc"
-    if preferred == "ffplay" and ffplay_path:
-        return ffplay_path, "ffplay"
+    vlc_ok = bool(vlc_path) and (not require_rtsp or vlc_supports_rtsp(vlc_path))
+
+    if preferred == "vlc":
+        if vlc_ok:
+            return vlc_path, "vlc"
+        if ffplay_path:
+            return ffplay_path, "ffplay"
+        if vlc_path and not require_rtsp:
+            return vlc_path, "vlc"
+        return None, ""
+    if preferred == "ffplay":
+        if ffplay_path:
+            return ffplay_path, "ffplay"
+        if vlc_ok:
+            return vlc_path, "vlc"
+        return None, ""
     if ffplay_path:
         return ffplay_path, "ffplay"
-    if vlc_path:
+    if vlc_ok:
         return vlc_path, "vlc"
 
     return None, ""
 
 
-def is_vlc_installed() -> bool:
+def is_vlc_installed(require_rtsp: bool = False) -> bool:
     """Returns True if VLC Media Player (native, snap, or flatpak) is installed."""
-    path, ptype = find_video_player(preferred="vlc")
+    path, ptype = find_video_player(preferred="vlc", require_rtsp=require_rtsp)
+    return ptype == "vlc"
+
+
+def is_vlc_rtsp_capable() -> bool:
+    """Returns True if an installed VLC build actually supports RTSP (live555 enabled)."""
+    path, ptype = find_video_player(preferred="vlc", require_rtsp=True)
     return ptype == "vlc"
 
 
@@ -342,9 +402,18 @@ def launch_video_player(
     low_latency = cfg.get("low_latency", True)
     auto_exit = cfg.get("auto_exit", True)
 
+    global LAST_LAUNCHED_PLAYER, LAST_LAUNCH_FALLBACK_REASON
     player_path, player_type = find_video_player(preferred=preferred)
     if not player_path:
+        LAST_LAUNCHED_PLAYER = ""
+        LAST_LAUNCH_FALLBACK_REASON = ""
         return False
+
+    LAST_LAUNCHED_PLAYER = player_type
+    if preferred == "vlc" and player_type == "ffplay":
+        LAST_LAUNCH_FALLBACK_REASON = "vlc_no_live555"
+    else:
+        LAST_LAUNCH_FALLBACK_REASON = ""
 
     try:
         if player_type == "ffplay":
@@ -427,8 +496,8 @@ def launch_multi_rtsp_wall(
         popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
     if mode == "playlist":
-        vlc_path, _ = find_video_player(preferred="vlc")
-        if vlc_path:
+        vlc_path, vlc_ptype = find_video_player(preferred="vlc")
+        if vlc_path and vlc_ptype == "vlc":
             m3u_path = write_temp_m3u_playlist(valid)
             if vlc_path.startswith("flatpak:"):
                 app_id = vlc_path.split(":", 1)[1]

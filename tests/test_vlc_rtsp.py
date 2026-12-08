@@ -20,7 +20,16 @@ app = QApplication.instance()
 if not app:
     app = QApplication(sys.argv)
 
-from core.onvif_engine import find_video_player, is_ffplay_installed, is_vlc_installed, launch_video_player
+from core.onvif_engine import (
+    _VLC_RTSP_SUPPORT_CACHE,
+    find_video_player,
+    is_ffplay_installed,
+    is_vlc_installed,
+    is_vlc_rtsp_capable,
+    launch_multi_rtsp_wall,
+    launch_video_player,
+    vlc_supports_rtsp,
+)
 from core.scanner_engine import HostRecord
 from ui.vlc_install_dialog import (
     VlcInstallDialog,
@@ -128,6 +137,57 @@ class TestVlcInstallAndRtspCopy(unittest.TestCase):
             mock_find.assert_called_with(preferred="ffplay")
             cmd = mock_popen.call_args[0][0]
             self.assertEqual(cmd[0], "/usr/bin/ffplay")
+
+    def test_vlc_live555_capability_detection_and_ffplay_fallback(self):
+        fake_no_live555 = MagicMock(stdout="  avformat  Avformat demuxer\n  access_realrtsp Real RTSP\n", stderr="")
+        fake_with_live555 = MagicMock(stdout="  live555  RTP/RTSP/SDP demuxer\n  avformat  Avformat\n", stderr="")
+
+        _VLC_RTSP_SUPPORT_CACHE.clear()
+        try:
+            with patch("core.onvif_engine.IS_WINDOWS", False), \
+                 patch("core.onvif_engine.sys.platform", "linux"), \
+                 patch("core.onvif_engine.subprocess.run", return_value=fake_no_live555):
+                self.assertFalse(vlc_supports_rtsp("/usr/bin/vlc"))
+
+            _VLC_RTSP_SUPPORT_CACHE.clear()
+            with patch("core.onvif_engine.IS_WINDOWS", False), \
+                 patch("core.onvif_engine.sys.platform", "linux"), \
+                 patch("core.onvif_engine.subprocess.run", return_value=fake_with_live555):
+                self.assertTrue(vlc_supports_rtsp("/usr/bin/vlc"))
+
+            # Fallback to ffplay when VLC lacks live555 and ffplay is available
+            with patch("core.onvif_engine.IS_WINDOWS", False), \
+                 patch("core.onvif_engine.vlc_supports_rtsp", return_value=False), \
+                 patch("core.onvif_engine.shutil.which", side_effect=lambda x: f"/usr/bin/{x}" if x in ("vlc", "ffplay") else None), \
+                 patch("core.onvif_engine.os.path.exists", return_value=True), \
+                 patch("core.onvif_engine.os.access", return_value=True):
+                path, ptype = find_video_player(preferred="vlc", require_rtsp=True)
+                self.assertEqual((path, ptype), ("/usr/bin/ffplay", "ffplay"))
+                self.assertFalse(is_vlc_rtsp_capable())
+
+            # Without ffplay and without live555, require_rtsp returns (None, "")
+            with patch("core.onvif_engine.IS_WINDOWS", False), \
+                 patch("core.onvif_engine.vlc_supports_rtsp", return_value=False), \
+                 patch("core.onvif_engine.shutil.which", side_effect=lambda x: "/usr/bin/vlc" if x == "vlc" else None), \
+                 patch("core.onvif_engine.os.path.exists", side_effect=lambda p: p == "/usr/bin/vlc"), \
+                 patch("core.onvif_engine.os.access", side_effect=lambda p, m: p == "/usr/bin/vlc"):
+                path, ptype = find_video_player(preferred="vlc", require_rtsp=True)
+                self.assertEqual((path, ptype), (None, ""))
+        finally:
+            _VLC_RTSP_SUPPORT_CACHE.clear()
+
+    def test_launch_multi_rtsp_wall_playlist_falls_back_to_ffplay_grid(self):
+        entries = [
+            ("Cam 1", "rtsp://192.168.111.201:554/stream"),
+            ("Cam 2", "rtsp://192.168.111.202:554/stream"),
+        ]
+        with patch("core.onvif_engine.find_video_player", side_effect=lambda preferred="auto": ("/usr/bin/ffplay", "ffplay")), \
+             patch("core.onvif_engine.subprocess.Popen") as mock_popen:
+            count, player = launch_multi_rtsp_wall(entries, mode="playlist")
+            self.assertEqual(count, 2)
+            self.assertEqual(player, "ffplay")
+            self.assertEqual(mock_popen.call_count, 2)
+            self.assertEqual(mock_popen.call_args_list[0][0][0][0], "/usr/bin/ffplay")
 
     def test_vlc_dialog_install_finished_callbacks(self):
         sample_rtsp = "rtsp://192.168.1.100:554/live"

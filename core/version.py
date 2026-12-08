@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.15.1"
+APP_VERSION = "2.15.2"
 APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.15.2",
+        "date": "08/12/2026",
+        "title": "Detecção Automática de VLC sem Módulo RTSP (`live555`) no Linux com Fallback para FFplay",
+        "notes": [
+            "Correção definitiva do travamento/carregamento infinito no VLC em distribuições Linux (Ubuntu 24.04 / Debian 12 / Tuxedo OS) onde o pacote `vlc` é compilado com `--disable-live555` e não possui módulo cliente RTSP compatível com câmeras IP (`core/onvif_engine.py`): `vlc_supports_rtsp()` verifica via `vlc --list` se há suporte a `live555` e redireciona automaticamente para o `ffplay` (`ffmpeg`) tanto no player individual quanto no Mosaico/Playlist Multi-Câmeras.",
+            "Transparência na barra de status e nas configurações (`main.py`, `ui/video_config_dialog.py`): indica na barra inferior quando o stream é reproduzido via FFplay por ausência do módulo RTSP (`live555`) no VLC do sistema e exibe aviso explicativo + prévia efetiva na janela de Configuração de Vídeo.",
+            "Instalador 1-clique no Linux Debian/Ubuntu (`ui/vlc_install_dialog.py`) atualizado para instalar `ffmpeg vlc` juntos, garantindo suporte RTSP nativo.",
+        ],
+    },
     {
         "version": "v2.15.1",
         "date": "08/12/2026",

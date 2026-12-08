@@ -215,6 +215,16 @@ class VideoConfigDialog(QDialog):
         self.combo_player.currentIndexChanged.connect(self.update_preview)
         box_player.addWidget(lbl_player)
         box_player.addWidget(self.combo_player)
+        self.lbl_vlc_warn = QLabel(
+            "⚠ O VLC instalado neste Linux foi compilado sem o módulo RTSP (live555). "
+            "O IP Scan IGT usará FFplay automaticamente para reproduzir câmeras RTSP."
+        )
+        self.lbl_vlc_warn.setWordWrap(True)
+        self.lbl_vlc_warn.setStyleSheet(
+            "color: #f59e0b; font-size: 11px; font-weight: 500; padding: 2px 4px; border: none;"
+        )
+        self.lbl_vlc_warn.setVisible(False)
+        box_player.addWidget(self.lbl_vlc_warn)
         form_layout.addLayout(box_player)
 
         # 5. Checkboxes
@@ -304,16 +314,46 @@ class VideoConfigDialog(QDialog):
                     break
             res_str = f"-x {w} -y {h}" if player != "vlc" else f"--width={w} --height={h}"
 
-        if player == "vlc":
+        vlc_broken_rtsp = False
+        try:
+            from core.onvif_engine import is_ffplay_installed, is_vlc_installed, is_vlc_rtsp_capable
+            vlc_broken_rtsp = (
+                player == "vlc" and is_vlc_installed() and not is_vlc_rtsp_capable()
+            )
+            ffplay_avail = is_ffplay_installed()
+        except Exception:
+            ffplay_avail = False
+
+        if hasattr(self, "lbl_vlc_warn"):
+            self.lbl_vlc_warn.setVisible(vlc_broken_rtsp)
+
+        if player == "vlc" and not (vlc_broken_rtsp and ffplay_avail):
             trans_opt = "--avformat-options=rtsp_transport=tcp" if transport == "tcp" else ""
             item_opt = ":rtsp-tcp" if transport == "tcp" else ""
             cmd = f"vlc {trans_opt} {'--network-caching=300 ' if low_lat else ''}{res_str} rtsp://<ip>:554/live {item_opt}"
+            suffix = ""
         else:
+            if player == "vlc" and vlc_broken_rtsp and ffplay_avail:
+                # Reflect actual ffplay resolution flags in preview
+                if preset == "auto":
+                    res_str = ""
+                elif preset == "custom":
+                    res_str = f"-x {self.spin_w.value()} -y {self.spin_h.value()}"
+                else:
+                    w, h = 800, 600
+                    for _, c, pw, ph in RESOLUTION_PRESETS:
+                        if c == preset:
+                            w, h = pw, ph
+                            break
+                    res_str = f"-x {w} -y {h}"
+                suffix = "\n(fallback automático via FFplay — VLC sem módulo RTSP/live555)"
+            else:
+                suffix = ""
             flags = "-fflags nobuffer -flags low_delay -framedrop -infbuf" if low_lat else ""
             exit_flag = "-autoexit" if auto_exit else ""
             cmd = f"ffplay -rtsp_transport {transport} {flags} {exit_flag} {res_str} -window_title \"Câmera IP\" rtsp://<ip>:554/live"
 
-        self.lbl_preview.setText(f"Prévia do Comando:\n{' '.join(cmd.split())}")
+        self.lbl_preview.setText(f"Prévia do Comando:\n{' '.join(cmd.split())}{suffix}")
 
     def load_config(self):
         cfg = get_video_config()
