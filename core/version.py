@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.15.2"
+APP_VERSION = "2.16.0"
 APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.16.0",
+        "date": "08/12/2026",
+        "title": "Detector de DHCP Intruso (Rogue DHCP Detector) com Sonda L2/UDP, Whitelist e Diagnóstico RFC 2132",
+        "notes": [
+            "Novo motor `core/dhcp_detector_engine.py` RFC 2131/2132 enviando sondas `DHCPDISCOVER` com MAC sintético administrado localmente (`02:49:47:xx:xx:xx`) para nunca interferir no IP/lease ativo da máquina.",
+            "Captura multi-estratégia: socket L2 `AF_PACKET` (com fallback automático via Polkit/`pkexec` no Linux) e UDP porta 68, capturando roteadores invasores mesmo fora da sub-rede local com MAC de origem L2 real, fabricante via base IEEE OUI e leitura do lease atual sem root.",
+            "Classificação inteligente + Whitelist persistente (`dhcp_detector.json`): detecta roteadores intrusos em sub-rede conflitante, spoofing de MAC em servidor autorizado, múltiplos DHCPs concorrentes e injeção PXE/TFTP (Opções 66/67), além de modo Simulação e exportação `.txt`/`.json`/`.csv` em `ui/dhcp_detector_dialog.py` (`🛡️ Segurança ▾` e `Ctrl+Shift+D`).",
+        ],
+    },
     {
         "version": "v2.15.2",
         "date": "08/12/2026",

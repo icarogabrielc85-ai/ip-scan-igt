@@ -211,6 +211,7 @@ from core.watchdog_engine import (
 )
 from ui.topology_widget import NetworkTopologyWidget
 from core.network_guard_engine import NETWORK_GUARD, NetworkGuardDialog
+from ui.dhcp_detector_dialog import DhcpDetectorDialog
 from core.snapshot_engine import SnapshotDiffDialog
 from core.upnp_engine import discover_upnp_devices
 from ui.traceroute_dialog import TracerouteDialog
@@ -724,6 +725,11 @@ class MainWindow(QMainWindow):
         self.act_guard = QAction(tr("menu_network_guard", "🛡️ Network Guard (Intrusos & ARP Spoofing)..."), self)
         self.act_guard.triggered.connect(self.open_network_guard_dialog)
         self.menu_security.addAction(self.act_guard)
+
+        self.act_dhcp_detector = QAction(tr("menu_dhcp_detector", "🚨 Detector de DHCP Intruso (Rogue DHCP)..."), self)
+        self.act_dhcp_detector.setShortcut("Ctrl+Shift+D")
+        self.act_dhcp_detector.triggered.connect(self.open_dhcp_detector_dialog)
+        self.menu_security.addAction(self.act_dhcp_detector)
 
         self.act_watchdog_menu = QAction("🛡️ Watchdog (Monitoramento Contínuo em 2º Plano)...", self)
         self.act_watchdog_menu.triggered.connect(self.open_watchdog_dialog)
@@ -1511,6 +1517,8 @@ class MainWindow(QMainWindow):
             self.act_nmap.setText(tr("nmap_scan"))
             if hasattr(self, "act_guard"):
                 self.act_guard.setText(tr("menu_network_guard", "🛡️ Network Guard (Intrusos & ARP Spoofing)..."))
+            if hasattr(self, "act_dhcp_detector"):
+                self.act_dhcp_detector.setText(tr("menu_dhcp_detector", "🚨 Detector de DHCP Intruso (Rogue DHCP)..."))
             if hasattr(self, "act_watchdog_menu"):
                 self.act_watchdog_menu.setText(tr("menu_watchdog", "🛡️ Watchdog (Monitoramento Contínuo em 2º Plano)..."))
             if hasattr(self, "act_snapshots"):
@@ -1664,6 +1672,9 @@ class MainWindow(QMainWindow):
 
         act_guard = menu.addAction(f"🚨  {tr('menu_network_guard', 'Network Guard (Intrusos & ARP Spoofing)...')}")
         act_guard.triggered.connect(self.open_network_guard_dialog)
+
+        act_dhcp = menu.addAction(f"🚨  {tr('menu_dhcp_detector', 'Detector de DHCP Intruso (Rogue DHCP)...')}")
+        act_dhcp.triggered.connect(self.open_dhcp_detector_dialog)
 
         act_snap = menu.addAction(f"📸  {tr('menu_snapshots', 'Snapshots & Comparador de Mudanças (Diff)...')}")
         act_snap.triggered.connect(self.open_snapshot_diff_dialog)
@@ -3571,6 +3582,19 @@ class MainWindow(QMainWindow):
         dlg = NetworkGuardDialog(self, records=self.records, gateway_ip=gw, is_dark=self.is_dark_mode)
         try:
             dlg.guard_updated.connect(self.on_guard_updated)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
+    def open_dhcp_detector_dialog(self):
+        iface = self.local_info.get("name", "") or self.local_info.get("interface", "")
+        dlg = DhcpDetectorDialog(
+            self,
+            initial_iface=iface,
+            local_info=self.local_info,
+            is_dark=self.is_dark_mode,
+        )
+        try:
             dlg.exec_()
         finally:
             dlg.deleteLater()

@@ -3295,6 +3295,17 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "pl": "🛡️ Network Guard (Intruzi i ARP Spoofing)...",
         "fr": "🛡️ Network Guard (Intrus et ARP Spoofing)...",
     },
+    "menu_dhcp_detector": {
+        "pt_BR": "🚨 Detector de DHCP Intruso (Rogue DHCP)...",
+        "en": "🚨 Rogue DHCP Detector...",
+        "es": "🚨 Detector de DHCP Intruso (Rogue DHCP)...",
+        "it": "🚨 Rilevatore DHCP Intruso (Rogue DHCP)...",
+        "uk": "🚨 Детектор стороннього DHCP (Rogue DHCP)...",
+        "ru": "🚨 Детектор неавторизованного DHCP (Rogue DHCP)...",
+        "zh_CN": "🚨 非法 DHCP 服务器检测 (Rogue DHCP)...",
+        "pl": "🚨 Detektor obcego serwera DHCP (Rogue DHCP)...",
+        "fr": "🚨 Détecteur de serveur DHCP intrus (Rogue DHCP)...",
+    },
     "menu_watchdog": {
         "pt_BR": "🛡️ Watchdog (Monitoramento Contínuo em 2º Plano)...",
         "en": "🛡️ Watchdog (Background Continuous Monitoring)...",

@@ -1,10 +1,10 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.15.2 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.16.0 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.15.2_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.16.0_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
 **Data da Última Atualização:** 08/12/2026  
 
@@ -59,7 +59,7 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.15.2)"]
+        MW["MainWindow (IP Scan IGT v2.16.0)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
         TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
@@ -458,4 +458,9 @@ flowchart TD
 - **Gerenciador & Mosaico (`ui/rtsp_credentials_dialog.py` + `launch_multi_rtsp_wall`):** Autenticação em lote e abertura simultânea em Grade posicionada (FFplay/VLC) ou Playlist `.m3u`.
 
 ---
-*Blueprint oficial v2.15.2 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+### 4.27. Detector de DHCP Intruso / Rogue DHCP Detector (v2.16.0)
+- **Motor RFC 2131/2132 (`core/dhcp_detector_engine.py`):** Construção e decodificação completa de pacotes `DHCPDISCOVER`/`DHCPOFFER` em Python puro com MAC sintético administrado localmente (`02:49:47:xx:xx:xx`), sonda L2 `AF_PACKET` (com fallback transparente via Polkit/`pkexec` no Linux) e UDP porta 68, leitura do lease ativo sem root (`nmcli` / `systemd-networkd` / `ipconfig`), enriquecimento OUI, classificação contra Whitelist persistente (`dhcp_detector.json`) e detecção de sub-redes conflitantes, spoofing de MAC e opções PXE/TFTP.
+- **Interface (`ui/dhcp_detector_dialog.py`):** Acessível em `🛡️ Segurança ▾` e `Ctrl+Shift+D`, exibindo banner de veredito, 4 KPIs, tabela detalhada com opções RFC 2132 decodificadas, gerenciador de Whitelist, histórico de auditorias, modo Simulação de Intruso e exportação `.txt`/`.json`/`.csv`.
+
+---
+*Blueprint oficial v2.16.0 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

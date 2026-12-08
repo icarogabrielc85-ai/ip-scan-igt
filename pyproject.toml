@@ -1,6 +1,6 @@
 [project]
 name = "ip-scan-igt"
-version = "2.15.2"
+version = "2.16.0"
 description = "Ferramenta gráfica multiplataforma (Linux e Windows) de escaneamento, auditoria e diagnóstico de redes LAN."
 readme = "README.md"
 requires-python = ">=3.10"

@@ -1,4 +1,4 @@
-# 🔍 IP Scan IGT (Linux & Windows) — v2.15.2
+# 🔍 IP Scan IGT (Linux & Windows) — v2.16.0
 
 **IP Scan IGT** é uma ferramenta gráfica profissional de escaneamento, auditoria, segurança e diagnóstico de redes locais (LAN) inspirada no *Advanced IP Scanner*, desenvolvida em **Python 3** e **PyQt5** com suporte nativo multiplataforma (**Linux** e **Windows 10/11**).
 
@@ -10,7 +10,7 @@
 - **🌐 Auto-detecção de Sub-rede e Interface (< 0.1 ms):** Resolução de IP ativo via socket UDP de roteamento do kernel, busca dinâmica de binários `iproute2` e fallback direto em Python puro via `ioctl` (`SIOCGIFADDR`/`SIOCGIFNETMASK`) no Linux e decodificação OEM CP850/UTF-8 no Windows.
 - **⚡ Varredura Ultrarrápida Multithread (64 workers):** Varre sub-redes inteiras `/24` ou faixas CIDR customizadas em poucos segundos com ping assíncrono e tabela ARP.
 - **🗺️ Mapeamento Visual de Topologia (Grafo NOC Interativo):** Grafo dinâmico com layouts em Camadas e Radial, halos de alerta para CVEs, links coloridos por latência e barra de ajuste de densidade/distância dos nós (50% a 300%).
-- **🛡️ Network Guard (Segurança L2):** Detecção em tempo real de ataques de **ARP Spoofing** (sequestro de Gateway), **Conflito de IP** (troca de placa) e **Novos Dispositivos Intrusos** com Whitelist de MACs confiáveis.
+- **🛡️ Network Guard & 🚨 Detector de DHCP Intruso (Rogue DHCP):** Detecção em tempo real de ataques de **ARP Spoofing**, **Conflito de IP**, **Novos Dispositivos Intrusos** com Whitelist de MACs + **Detector de DHCP Intruso** (`core/dhcp_detector_engine.py`) via sondas RFC 2131/2132 (`DHCPDISCOVER` L2 `AF_PACKET` e UDP/68) com identificação de sub-redes conflitantes, spoofing de MAC, opções PXE/TFTP e Whitelist persistente.
 - **📸 Snapshots de Auditoria & Comparador de Mudanças (Baseline Diff):** Fotografias completas da rede para auditoria comparativa destacando novos hosts (`🟢 +Novo`), servidores ausentes (`🔴 -Ausente`) e modificações de portas/CVEs (`🟠 ~Modificado`).
 - **🚨 Correlação de Vulnerabilidades (CVEs via SQLite Local):** Cruza banners HTTP, SSH, SSL, SNMP e serviços do Nmap com base curada SQLite (`cve_knowledge.db`), calculando score de risco CVSS.
 - **📊 Auditoria de Infraestrutura via SNMP (UDP 161 em Python Puro):** Extração de `sysDescr`, `sysName`, `sysUpTime`, contagem de interfaces de switches gerenciáveis e níveis de toner/páginas de impressoras (Printer-MIB).
@@ -61,19 +61,19 @@ executar_windows.bat
 
 ---
 
-## 📦 Downloads Oficiais Pré-Compilados (Releases v2.15.2)
+## 📦 Downloads Oficiais Pré-Compilados (Releases v2.16.0)
 
 Baixe os instaladores prontos direto na aba **[Releases](https://github.com/icarogabrielc85-ai/ip-scan-igt/releases)**:
 
 ### 🐧 Para Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Kali):
-- **`ipscan-igt_2.15.2_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
+- **`ipscan-igt_2.16.0_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
   ```bash
-  sudo apt install ./ipscan-igt_2.15.2_amd64.deb
+  sudo apt install ./ipscan-igt_2.16.0_amd64.deb
   ```
 - **`IPScanIGT`** — Executável binário portátil x64 autônomo para qualquer distribuição Linux.
 
 ### 🪟 Para Windows 10 e Windows 11:
-- **`IPScanIGT-Setup-2.15.2.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
+- **`IPScanIGT-Setup-2.16.0.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
 - **`IPScanIGT.msi`** — Instalador corporativo padrão WiX MSI.
 - **`IPScanIGT.exe`** — Executável portátil standalone (executa direto sem instalação).
 - **`CameraIE_Configurador_IGT.exe`** — Configurador standalone com elevação UAC para ativar IE / Microsoft Edge (Modo IE), ActiveX, Sites Confiáveis e restaurar padrão para câmeras.
