@@ -214,8 +214,27 @@ def test_worker_mocked_execution():
     print(" -> Fluxo completo do SpeedTestWorker OK.")
 
 
+def test_upload_plan_scaling():
+    print("\n[TEST 6] Testando escalonamento adaptativo de conexões de Upload...")
+
+    w_multi = SpeedTestWorker(profile="standard", connection_mode="multi")
+    init_slow, max_slow, ps_slow, _ = w_multi._choose_upload_plan(32, download_mbps=10.0, idle_ping_ms=30.0)
+    assert init_slow == 4 and max_slow <= 8 and ps_slow == 4 * 1024 * 1024
+
+    init_mid, max_mid, ps_mid, _ = w_multi._choose_upload_plan(32, download_mbps=60.0, idle_ping_ms=20.0)
+    assert init_mid == 8 and max_mid <= 16 and ps_mid == 10 * 1024 * 1024
+
+    init_fiber, max_fiber, ps_fiber, _ = w_multi._choose_upload_plan(32, download_mbps=800.0, idle_ping_ms=28.0)
+    assert init_fiber >= 20 and max_fiber == 32 and ps_fiber >= 25 * 1024 * 1024
+
+    w_single = SpeedTestWorker(profile="standard", connection_mode="single")
+    init_s, max_s, _, _ = w_single._choose_upload_plan(32, download_mbps=800.0, idle_ping_ms=28.0)
+    assert init_s == 1 and max_s == 1
+    print(f" -> Plano fibra 800M: {init_fiber}..{max_fiber} streams, single={init_s} OK.")
+
+
 def test_dialog_tabs_and_controls():
-    print("\n[TEST 6] Testando Integração Completa de Abas (Speed Test + DNS Benchmark)...")
+    print("\n[TEST 7] Testando Integração Completa de Abas (Speed Test + DNS Benchmark)...")
 
     dlg = InternetQualityDialog(parent=None, gateway_ip="192.168.1.1", is_dark=True)
     assert dlg is not None
@@ -265,6 +284,7 @@ if __name__ == "__main__":
     test_speedometer_and_chart_widgets()
     test_speed_history_persistence()
     test_worker_mocked_execution()
+    test_upload_plan_scaling()
     test_dialog_tabs_and_controls()
     print("\n==================================================================")
     print("  TODOS OS TESTES DE SPEED TEST FORAM CONCLUÍDOS COM 100% SUCESSO! ")

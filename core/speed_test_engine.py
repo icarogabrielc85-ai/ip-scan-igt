@@ -14,6 +14,7 @@ Features:
 import collections
 import http.client
 import json
+import math
 import os
 import socket
 import ssl
@@ -51,25 +52,28 @@ SPEED_PROFILES: Dict[str, Dict] = {
         "label": "⚡ Rápido (~10s)",
         "ping_count": 8,
         "down_dur": 4.5,
-        "up_dur": 4.5,
-        "warmup": 1.0,
+        "up_dur": 5.5,
+        "warmup": 1.2,
         "max_streams": 6,
+        "max_up_streams": 28,
     },
     "standard": {
-        "label": "🚀 Completo (~18s)",
+        "label": "● Completo (~18s)",
         "ping_count": 12,
         "down_dur": 7.5,
-        "up_dur": 7.5,
+        "up_dur": 8.0,
         "warmup": 1.5,
         "max_streams": 6,
+        "max_up_streams": 32,
     },
     "precision": {
-        "label": "🔬 Precisão (~28s)",
+        "label": "◈ Precisão (~28s)",
         "ping_count": 18,
         "down_dur": 11.5,
-        "up_dur": 11.5,
+        "up_dur": 12.0,
         "warmup": 2.0,
         "max_streams": 8,
+        "max_up_streams": 40,
     },
 }
 
@@ -624,13 +628,12 @@ class SpeedTestWorker(QThread):
             p_max = ordered[-1]
             p_med = statistics.median(ordered)
             p_avg = statistics.mean(ordered)
-            p95_idx = min(len(ordered) - 1, int(math.ceil(0.95 * len(ordered))) - 1) if False else int((len(ordered) - 1) * 0.95)
+            p95_idx = min(len(ordered) - 1, int((len(ordered) - 1) * 0.95))
             p_p95 = ordered[p95_idx]
-            jitter = (
-                statistics.mean([abs(rtts[j] - rtts[j - 1]) for j in range(1, len(rtts))])
-                if len(rtts) > 1
-                else 0.0
-            )
+            diffs = [abs(rtts[j] - rtts[j - 1]) for j in range(1, len(rtts))]
+            if len(diffs) >= 5:
+                diffs = sorted(diffs)[:-1]
+            jitter = statistics.mean(diffs) if diffs else 0.0
         else:
             p_min = p_med = p_avg = p_max = p_p95 = 999.0
             jitter = 0.0
@@ -709,41 +712,36 @@ class SpeedTestWorker(QThread):
             return min(4, max_streams), 25_000_000
         return max_streams, 50_000_000
 
-    def _choose_upload_plan(self, max_streams: int) -> Tuple[int, int, int, Optional[int]]:
-        """Runs a fast 256 KB Keep-Alive POST pre-probe to pick optimal upload streams and chunking."""
-        probe_mbps = 25.0
-        conn = None
-        try:
-            conn = self._open_https_conn("speed.cloudflare.com", timeout=4.0)
-            payload = os.urandom(262144)
-            t0 = time.perf_counter()
-            conn.request(
-                "POST",
-                "/__up",
-                body=payload,
-                headers={**SPEED_HEADERS, "Content-Type": "application/octet-stream"},
-            )
-            resp = conn.getresponse()
-            resp.read()
-            dt = max(0.01, time.perf_counter() - t0)
-            probe_mbps = (len(payload) * 8.0) / (dt * 1_000_000.0)
-        except Exception:
-            pass
-        finally:
-            self._close_conn_quietly(conn)
-
+    def _choose_upload_plan(
+        self, max_up_streams: int, download_mbps: float = 100.0, idle_ping_ms: float = 25.0
+    ) -> Tuple[int, int, int, int]:
+        """
+        Determines (initial_streams, max_target_streams, post_size, write_block) for HTTP/1.1 upload.
+        Scales concurrent connections using download bandwidth & RTT because Cloudflare HTTP/1.1
+        POST /__up caps single-connection window (~64 KB/RTT). Never caps SO_SNDBUF.
+        """
         if self.connection_mode == "single":
-            if probe_mbps < 10.0:
-                return 1, 2 * 1024 * 1024, 32768, 65536
-            elif probe_mbps < 80.0:
-                return 1, 8 * 1024 * 1024, 65536, 262144
-            return 1, 16 * 1024 * 1024, 131072, None
+            if download_mbps < 20.0:
+                return 1, 1, 4 * 1024 * 1024, 32768
+            elif download_mbps < 100.0:
+                return 1, 1, 10 * 1024 * 1024, 65536
+            return 1, 1, 25 * 1024 * 1024, 262144
 
-        if probe_mbps < 10.0:
-            return min(2, max_streams), 2 * 1024 * 1024, 32768, 65536
-        elif probe_mbps < 80.0:
-            return min(4, max_streams), 8 * 1024 * 1024, 65536, 262144
-        return max_streams, 16 * 1024 * 1024, 131072, None
+        rtt_s = max(0.010, float(idle_ping_ms) / 1000.0)
+        est_per_conn = max(6.0, min(60.0, (65536.0 * 8.0) / (rtt_s * 1_000_000.0)))
+        expected_up = max(25.0, float(download_mbps) * 0.75)
+        needed = max(1, math.ceil(expected_up / est_per_conn))
+
+        if download_mbps < 20.0:
+            return min(4, max_up_streams), min(8, max_up_streams), 4 * 1024 * 1024, 32768
+        elif download_mbps < 100.0:
+            return min(8, max_up_streams), min(16, max_up_streams), 10 * 1024 * 1024, 65536
+        elif download_mbps < 350.0:
+            init_s = max(12, min(needed, max_up_streams))
+            return init_s, max_up_streams, 20 * 1024 * 1024, 131072
+        else:
+            init_s = max(20, min(needed, max_up_streams))
+            return init_s, max_up_streams, 25 * 1024 * 1024, 262144
 
     def _run_download_phase(self, dur_sec: float, warmup_sec: float, max_streams: int) -> Dict:
         streams, req_bytes = self._choose_download_plan(max_streams)
@@ -758,6 +756,7 @@ class SpeedTestWorker(QThread):
 
         def _dl_worker(host: str, path: str):
             conn: Optional[http.client.HTTPSConnection] = None
+            read_size = 262144 if req_bytes >= 50_000_000 else 131072
             try:
                 while not stop_evt.is_set() and not self._is_aborted():
                     try:
@@ -769,7 +768,7 @@ class SpeedTestWorker(QThread):
                             resp.read()
                             raise RuntimeError(f"HTTP {resp.status}")
                         while not stop_evt.is_set() and not self._is_aborted():
-                            chunk = resp.read(131072)
+                            chunk = resp.read(read_size)
                             if not chunk:
                                 break
                             with bytes_lock:
@@ -842,8 +841,17 @@ class SpeedTestWorker(QThread):
 
         return res
 
-    def _run_upload_phase(self, dur_sec: float, warmup_sec: float, max_streams: int) -> Dict:
-        streams, post_size, write_block, sndbuf = self._choose_upload_plan(max_streams)
+    def _run_upload_phase(
+        self,
+        dur_sec: float,
+        warmup_sec: float,
+        max_up_streams: int,
+        download_mbps: float = 100.0,
+        idle_ping_ms: float = 25.0,
+    ) -> Dict:
+        initial_streams, max_target_streams, post_size, write_block = self._choose_upload_plan(
+            max_up_streams, download_mbps=download_mbps, idle_ping_ms=idle_ping_ms
+        )
         if self._is_aborted():
             return {}
 
@@ -853,6 +861,7 @@ class SpeedTestWorker(QThread):
         loaded_rtts: List[float] = []
         loaded_lock = threading.Lock()
         random_block = os.urandom(write_block)
+        active_streams_ref = [initial_streams]
 
         def _ul_worker():
             conn: Optional[http.client.HTTPSConnection] = None
@@ -862,11 +871,6 @@ class SpeedTestWorker(QThread):
                         if conn is None:
                             conn = self._open_https_conn("speed.cloudflare.com", timeout=10.0)
                             conn.connect()
-                            if sndbuf and conn.sock is not None:
-                                try:
-                                    conn.sock.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, sndbuf)
-                                except Exception:
-                                    pass
                         conn.putrequest("POST", "/__up")
                         for k, v in SPEED_HEADERS.items():
                             conn.putheader(k, v)
@@ -897,22 +901,38 @@ class SpeedTestWorker(QThread):
             finally:
                 self._close_conn_quietly(conn)
 
-        workers = [threading.Thread(target=_ul_worker, daemon=True) for _ in range(streams)]
+        workers = [threading.Thread(target=_ul_worker, daemon=True) for _ in range(initial_streams)]
         for w in workers:
             w.start()
         probe_thread = self._start_loaded_ping_probe(stop_evt, loaded_rtts, loaded_lock)
+
+        def _ramp_up_cb(elapsed: float, cur_mbps: float) -> bool:
+            if (
+                self.connection_mode == "multi"
+                and active_streams_ref[0] < max_target_streams
+                and (cur_mbps / max(1, active_streams_ref[0])) >= 8.0
+            ):
+                extra = max_target_streams - active_streams_ref[0]
+                for _ in range(extra):
+                    w_extra = threading.Thread(target=_ul_worker, daemon=True)
+                    workers.append(w_extra)
+                    w_extra.start()
+                active_streams_ref[0] = max_target_streams
+                return True
+            return False
 
         res = self._collect_throughput_samples(
             phase="upload",
             dur_sec=dur_sec,
             warmup_sec=warmup_sec,
-            streams=streams,
+            streams=active_streams_ref,
             stop_evt=stop_evt,
             bytes_lock=bytes_lock,
             total_bytes_ref=total_bytes,
             loaded_rtts=loaded_rtts,
             loaded_lock=loaded_lock,
             fallback_check=False,
+            ramp_cb=_ramp_up_cb,
         )
 
         stop_evt.set()
@@ -927,13 +947,14 @@ class SpeedTestWorker(QThread):
         phase: str,
         dur_sec: float,
         warmup_sec: float,
-        streams: int,
+        streams,
         stop_evt: threading.Event,
         bytes_lock: threading.Lock,
         total_bytes_ref: List[int],
         loaded_rtts: List[float],
         loaded_lock: threading.Lock,
         fallback_check: bool = False,
+        ramp_cb: Optional[Callable[[float, float], bool]] = None,
     ) -> Dict:
         t_start = time.perf_counter()
         window: Deque[Tuple[float, int]] = collections.deque([(t_start, 0)])
@@ -941,6 +962,10 @@ class SpeedTestWorker(QThread):
         steady_samples: List[float] = []
         steady_start_t: Optional[float] = None
         steady_start_b: int = 0
+        ramped = False
+
+        def _cur_streams() -> int:
+            return int(streams[0]) if isinstance(streams, list) else int(streams)
 
         while not self._is_aborted():
             if self._cancel_event.wait(0.15):
@@ -959,6 +984,12 @@ class SpeedTestWorker(QThread):
             cur_mbps = (db_win * 8.0) / (dt_win * 1_000_000.0)
             all_samples.append(cur_mbps)
 
+            if not ramped and ramp_cb is not None and elapsed >= max(1.0, warmup_sec * 0.85):
+                ramped = True
+                if ramp_cb(elapsed, cur_mbps):
+                    warmup_sec += 1.0
+                    dur_sec += 1.0
+
             if elapsed >= warmup_sec:
                 if steady_start_t is None:
                     steady_start_t = now
@@ -976,6 +1007,7 @@ class SpeedTestWorker(QThread):
             else:
                 live_stab = 0.0
 
+            n_streams = _cur_streams()
             pct = min(98, int((elapsed / max(0.5, dur_sec)) * 100))
             self.sample.emit(phase, cur_mbps, peak_mbps, pct)
             self.live_metrics.emit(
@@ -985,7 +1017,7 @@ class SpeedTestWorker(QThread):
                     "peak_mbps": peak_mbps,
                     "loaded_ping": loaded_ping,
                     "bytes_mb": cur_bytes / 1_000_000.0,
-                    "streams": streams,
+                    "streams": n_streams,
                     "stability_pct": live_stab,
                     "elapsed_s": elapsed,
                     "progress_pct": pct,
@@ -1022,7 +1054,7 @@ class SpeedTestWorker(QThread):
             "stability": stab_pct,
             "total_bytes": end_bytes,
             "bytes_mb": round(end_bytes / 1_000_000.0, 2),
-            "streams": streams,
+            "streams": _cur_streams(),
             "loaded_ping": loaded_ping,
             "series": [round(x, 2) for x in all_samples],
         }
@@ -1054,9 +1086,15 @@ class SpeedTestWorker(QThread):
             final_down_peak = dl_res.get("peak", 0.0)
             self.download_finished.emit(final_down_mbps, final_down_peak)
 
-            # 4. Upload (Adaptive Multi-Stream + Loaded Latency)
+            # 4. Upload (Adaptive Multi-Stream + Auto-Scale + Loaded Latency)
             self.phase_changed.emit("upload")
-            ul_res = self._run_upload_phase(prof["up_dur"], prof["warmup"], prof["max_streams"])
+            ul_res = self._run_upload_phase(
+                prof["up_dur"],
+                prof["warmup"],
+                prof.get("max_up_streams", 32),
+                download_mbps=final_down_mbps,
+                idle_ping_ms=ping_stats["median"],
+            )
             if self._is_aborted():
                 return
             final_up_mbps = ul_res.get("avg", 0.0)

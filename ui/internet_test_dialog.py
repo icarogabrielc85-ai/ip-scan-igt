@@ -858,7 +858,7 @@ class InternetTestWorker(QThread):
 class SpeedometerWidget(QWidget):
     """
     Modern high-contrast gauge widget rendering real-time internet speed
-    with smooth gradient arc, glowing pointer indicator, and clean typography.
+    with radial ticks, smooth gradient arc, glowing pointer indicator, and clean typography.
     """
 
     def __init__(self, parent=None, is_dark: bool = True):
@@ -869,7 +869,7 @@ class SpeedometerWidget(QWidget):
         self._phase = "PRONTO"
         self._unit = "Mbps"
         self._sub_text = "Pronto para iniciar"
-        self.setMinimumSize(250, 210)
+        self.setMinimumSize(230, 210)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def set_value(self, val: float, max_val: Optional[float] = None, sub_text: str = ""):
@@ -909,8 +909,8 @@ class SpeedometerWidget(QWidget):
         painter.setRenderHint(QPainter.TextAntialiasing)
 
         w, h = self.width(), self.height()
-        cx, cy = w / 2.0, h / 2.0 + 6.0
-        r = min(w, h) * 0.39
+        cx, cy = w / 2.0, h / 2.0 + 4.0
+        r = min(w, h) * 0.40
         if r < 40:
             painter.end()
             return
@@ -918,13 +918,35 @@ class SpeedometerWidget(QWidget):
         rect = QRectF(cx - r, cy - r, r * 2.0, r * 2.0)
 
         # Background track arc
-        track_color = QColor("#334155" if self.is_dark else "#cbd5e1")
+        track_color = QColor("#273549" if self.is_dark else "#cbd5e1")
         pen_track = QPen(track_color, 13, Qt.SolidLine, Qt.RoundCap)
         painter.setPen(pen_track)
         painter.drawArc(rect, int(225 * 16), int(-270 * 16))
 
+        # Subtle inner radial tick marks
+        tick_color = QColor("#475569" if self.is_dark else "#94a3b8")
+        for i in range(11):
+            deg = 225.0 - (i / 10.0) * 270.0
+            rad = math.radians(deg)
+            r_out = r - 12.0
+            r_in = r - (18.0 if i % 2 == 0 else 15.0)
+            painter.setPen(QPen(tick_color, 1.4 if i % 2 == 0 else 1.0, Qt.SolidLine, Qt.RoundCap))
+            painter.drawLine(
+                QPointF(cx + r_in * math.cos(rad), cy - r_in * math.sin(rad)),
+                QPointF(cx + r_out * math.cos(rad), cy - r_out * math.sin(rad)),
+            )
+
         # Progress arc & glowing pointer
         frac = max(0.0, min(1.0, self._value / max(1.0, self._max_value)))
+        if "UPLOAD" in self._phase:
+            phase_fg = QColor("#10b981" if self.is_dark else "#15803d")
+        elif "PING" in self._phase or "LATÊNCIA" in self._phase:
+            phase_fg = QColor("#a855f7" if self.is_dark else "#7e22ce")
+        elif "CONCLUÍDO" in self._phase:
+            phase_fg = QColor("#38bdf8" if self.is_dark else "#0284c7")
+        else:
+            phase_fg = QColor("#38bdf8" if self.is_dark else "#0284c7")
+
         if frac > 0.005:
             grad = QLinearGradient(rect.left(), rect.top(), rect.right(), rect.bottom())
             if "UPLOAD" in self._phase:
@@ -954,32 +976,35 @@ class SpeedometerWidget(QWidget):
             painter.setBrush(dot_color)
             painter.drawEllipse(QPointF(dot_x, dot_y), 5, 5)
 
-        # Subtle scale end labels (0 .. max)
+        # Scale end labels (0 .. max)
         scale_fg = QColor("#64748b" if self.is_dark else "#475569")
-        painter.setFont(QFont("Segoe UI", 8, QFont.Normal))
+        painter.setFont(QFont("Segoe UI", 8, QFont.DemiBold))
         painter.setPen(scale_fg)
-        max_lbl = f"{int(self._max_value)}" if self._max_value >= 10 else f"{self._max_value:.0f}"
-        painter.drawText(QRectF(cx - r - 12, cy + r * 0.72, 36, 16), Qt.AlignCenter, "0")
-        painter.drawText(QRectF(cx + r - 24, cy + r * 0.72, 46, 16), Qt.AlignCenter, max_lbl)
+        max_lbl = f"{int(self._max_value)}"
+        painter.drawText(QRectF(cx - r - 8, cy + r * 0.72, 34, 16), Qt.AlignCenter, "0")
+        painter.drawText(QRectF(cx + r - 28, cy + r * 0.72, 46, 16), Qt.AlignCenter, max_lbl)
 
         # Center Phase Badge
-        painter.setFont(QFont("Segoe UI", 9, QFont.Bold))
-        phase_fg = QColor("#38bdf8" if self.is_dark else "#0284c7")
+        badge_rect = QRectF(cx - 56, cy - r + 26, 112, 20)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(phase_fg.red(), phase_fg.green(), phase_fg.blue(), 32))
+        painter.drawRoundedRect(badge_rect, 10, 10)
+        painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
         painter.setPen(phase_fg)
-        painter.drawText(QRectF(cx - 100, cy - r + 26, 200, 20), Qt.AlignCenter, self._phase)
+        painter.drawText(badge_rect, Qt.AlignCenter, self._phase)
 
         # Main numeric speed
-        painter.setFont(QFont("Segoe UI", 28, QFont.Bold))
-        main_fg = QColor("#f8fafc" if self.is_dark else "#1e242b")
+        painter.setFont(QFont("Segoe UI", 30, QFont.Bold))
+        main_fg = QColor("#f8fafc" if self.is_dark else "#111827")
         painter.setPen(main_fg)
         val_str = f"{self._value:.1f}" if self._value > 0 else "---"
-        painter.drawText(QRectF(cx - 110, cy - 24, 220, 44), Qt.AlignCenter, val_str)
+        painter.drawText(QRectF(cx - 110, cy - 26, 220, 44), Qt.AlignCenter, val_str)
 
         # Unit
-        painter.setFont(QFont("Segoe UI", 11, QFont.DemiBold))
-        unit_fg = QColor("#94a3b8" if self.is_dark else "#64748b")
+        painter.setFont(QFont("Segoe UI", 11, QFont.Bold))
+        unit_fg = QColor("#94a3b8" if self.is_dark else "#475569")
         painter.setPen(unit_fg)
-        painter.drawText(QRectF(cx - 100, cy + 20, 200, 18), Qt.AlignCenter, self._unit)
+        painter.drawText(QRectF(cx - 100, cy + 19, 200, 18), Qt.AlignCenter, self._unit)
 
         # Sub-text
         painter.setFont(QFont("Segoe UI", 9, QFont.Normal))
@@ -991,7 +1016,7 @@ class SpeedometerWidget(QWidget):
 class SpeedChartWidget(QWidget):
     """
     Real-time dual-series throughput curve widget rendering Download and Upload
-    samples in Mbps along with active connection count and transferred MB.
+    samples in Mbps with clean axis ticks, gradient area fills, and summary legend.
     """
 
     def __init__(self, parent=None, is_dark: bool = True):
@@ -1000,9 +1025,9 @@ class SpeedChartWidget(QWidget):
         self._dl_samples: List[float] = []
         self._ul_samples: List[float] = []
         self._streams_info: str = ""
-        self.setMinimumHeight(105)
-        self.setMaximumHeight(130)
-        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setMinimumHeight(130)
+        self.setMaximumHeight(165)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
     def reset(self):
         self._dl_samples = []
@@ -1024,52 +1049,59 @@ class SpeedChartWidget(QWidget):
         self._streams_info = text
         self.update()
 
+    @staticmethod
+    def _clean_y_max(raw_max: float) -> float:
+        target = max(12.0, raw_max * 1.15)
+        for step in (20.0, 50.0, 100.0, 200.0, 400.0, 600.0, 800.0, 1000.0, 1200.0, 1600.0, 2000.0, 3000.0, 5000.0, 10000.0):
+            if target <= step:
+                return step
+        return math.ceil(target / 1000.0) * 1000.0
+
     def paintEvent(self, event):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
 
         w, h = self.width(), self.height()
-        bg = QColor("#0b1120" if self.is_dark else "#e8e8e8")
-        border = QColor("#334155" if self.is_dark else "#a8a8a8")
-        grid_col = QColor("#1e293b" if self.is_dark else "#d0d0d0")
-        txt_col = QColor("#94a3b8" if self.is_dark else "#3b424a")
+        bg = QColor("#0b1120" if self.is_dark else "#f8fafc")
+        border = QColor("#293548" if self.is_dark else "#cbd5e1")
+        grid_col = QColor("#1e293b" if self.is_dark else "#e2e8f0")
+        txt_col = QColor("#94a3b8" if self.is_dark else "#475569")
 
         painter.setBrush(bg)
         painter.setPen(QPen(border, 1))
-        painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 6.0, 6.0)
+        painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1.0, h - 1.0), 8.0, 8.0)
 
         # Header / Legend
         painter.setFont(QFont("Segoe UI", 8, QFont.Bold))
         painter.setPen(QColor("#38bdf8" if self.is_dark else "#0284c7"))
-        painter.drawText(QRectF(10, 4, 95, 16), Qt.AlignLeft | Qt.AlignVCenter, "● Download")
+        painter.drawText(QRectF(12, 6, 95, 18), Qt.AlignLeft | Qt.AlignVCenter, "● Download")
         painter.setPen(QColor("#10b981" if self.is_dark else "#16a34a"))
-        painter.drawText(QRectF(95, 4, 80, 16), Qt.AlignLeft | Qt.AlignVCenter, "● Upload")
+        painter.drawText(QRectF(102, 6, 80, 18), Qt.AlignLeft | Qt.AlignVCenter, "● Upload")
         painter.setPen(txt_col)
         painter.setFont(QFont("Segoe UI", 8, QFont.Normal))
         info = self._streams_info or "Curva em tempo real (Mbps)"
-        painter.drawText(QRectF(175, 4, max(40, w - 185), 16), Qt.AlignRight | Qt.AlignVCenter, info)
+        painter.drawText(QRectF(185, 6, max(40, w - 197), 18), Qt.AlignRight | Qt.AlignVCenter, info)
 
-        left, top, right, bottom = 38.0, 24.0, w - 10.0, h - 8.0
+        left, top, right, bottom = 44.0, 32.0, w - 14.0, h - 12.0
         cw = max(10.0, right - left)
         ch = max(10.0, bottom - top)
 
         all_vals = self._dl_samples + self._ul_samples
-        raw_max = max(all_vals) if all_vals else 100.0
-        y_max = max(10.0, raw_max * 1.15)
+        y_max = self._clean_y_max(max(all_vals) if all_vals else 100.0)
 
-        # Grid lines
+        # Grid lines with clean integer labels
         painter.setFont(QFont("Segoe UI", 7, QFont.Normal))
-        for i in range(4):
-            frac = i / 3.0
+        for i in range(5):
+            frac = i / 4.0
             y = bottom - frac * ch
             painter.setPen(QPen(grid_col, 1, Qt.DashLine))
             painter.drawLine(QPointF(left, y), QPointF(right, y))
-            lbl_v = y_max * frac
+            lbl_v = int(round(y_max * frac))
             painter.setPen(txt_col)
-            painter.drawText(QRectF(2, y - 7, 32, 14), Qt.AlignRight | Qt.AlignVCenter, f"{lbl_v:.0f}")
+            painter.drawText(QRectF(4, y - 7, 36, 14), Qt.AlignRight | Qt.AlignVCenter, f"{lbl_v}")
 
-        def _draw_series(samples: List[float], line_hex: str, fill_alpha: int):
+        def _draw_series(samples: List[float], line_hex: str):
             if len(samples) < 2:
                 return
             pts: List[QPointF] = []
@@ -1090,16 +1122,19 @@ class SpeedChartWidget(QWidget):
             fill_path.closeSubpath()
 
             col = QColor(line_hex)
+            grad = QLinearGradient(0, top, 0, bottom)
+            grad.setColorAt(0.0, QColor(col.red(), col.green(), col.blue(), 80))
+            grad.setColorAt(1.0, QColor(col.red(), col.green(), col.blue(), 6))
             painter.setPen(Qt.NoPen)
-            painter.setBrush(QBrush(QColor(col.red(), col.green(), col.blue(), fill_alpha)))
+            painter.setBrush(QBrush(grad))
             painter.drawPath(fill_path)
 
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(col, 2.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            painter.setPen(QPen(col, 2.2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
             painter.drawPath(path)
 
-        _draw_series(self._dl_samples, "#38bdf8" if self.is_dark else "#0284c7", 45)
-        _draw_series(self._ul_samples, "#10b981" if self.is_dark else "#16a34a", 45)
+        _draw_series(self._dl_samples, "#38bdf8" if self.is_dark else "#0284c7")
+        _draw_series(self._ul_samples, "#10b981" if self.is_dark else "#16a34a")
         painter.end()
 
 
@@ -1310,17 +1345,21 @@ class InternetQualityDialog(QDialog):
 
     def init_ui(self):
         vbox = QVBoxLayout(self)
-        vbox.setContentsMargins(18, 14, 18, 14)
-        vbox.setSpacing(10)
+        vbox.setContentsMargins(14, 10, 14, 10)
+        vbox.setSpacing(8)
 
         self.setStyleSheet(f"""
             QDialog {{
                 background-color: {self.c_bg};
                 color: {self.c_text_main};
             }}
+            QLabel {{
+                border: none;
+                background: transparent;
+            }}
         """)
 
-        # 1. Dialog Header Card
+        # 1. Dialog Header Card (compact single-line NOC header)
         self.hdr = QFrame()
         self.hdr.setObjectName("netTestHdr")
         self.hdr.setStyleSheet(f"""
@@ -1328,26 +1367,22 @@ class InternetQualityDialog(QDialog):
                 background-color: {self.c_card_bg};
                 border: 1px solid {self.c_border};
                 border-radius: 8px;
-                padding: 6px;
             }}
         """)
         h_layout = QHBoxLayout(self.hdr)
-        h_layout.setContentsMargins(10, 6, 10, 6)
-        h_layout.setSpacing(14)
+        h_layout.setContentsMargins(12, 7, 12, 7)
+        h_layout.setSpacing(10)
 
-        lbl_icon = QLabel("🌐")
-        lbl_icon.setStyleSheet("font-size: 32px;")
+        lbl_icon = QLabel("⚡")
+        lbl_icon.setStyleSheet(f"font-size: 20px; color: {self.c_accent};")
         h_layout.addWidget(lbl_icon)
 
-        info_box = QVBoxLayout()
-        info_box.setSpacing(2)
         lbl_title = QLabel(tr("net_test_title"))
-        lbl_title.setStyleSheet(f"font-weight: bold; font-size: 15px; color: {self.c_accent};")
-        lbl_sub = QLabel("Medição de velocidade em tempo real (Cloudflare Edge) e diagnóstico comparativo de servidores DNS.")
-        lbl_sub.setStyleSheet(f"font-size: 12px; color: {self.c_text_sub};")
-        info_box.addWidget(lbl_title)
-        info_box.addWidget(lbl_sub)
-        h_layout.addLayout(info_box, 1)
+        lbl_title.setStyleSheet(f"font-weight: bold; font-size: 14px; color: {self.c_accent};")
+        lbl_sub = QLabel("Cloudflare Edge Multi-Stream  •  Latência sob Carga (Bufferbloat)  •  Benchmark DNS")
+        lbl_sub.setStyleSheet(f"font-size: 11px; color: {self.c_text_sub};")
+        h_layout.addWidget(lbl_title)
+        h_layout.addWidget(lbl_sub, 1)
 
         vbox.addWidget(self.hdr)
 
@@ -1358,7 +1393,7 @@ class InternetQualityDialog(QDialog):
                 border: 1px solid {self.c_border};
                 border-radius: 8px;
                 background-color: {self.c_bg};
-                padding: 4px;
+                padding: 2px;
             }}
             QTabBar::tab {{
                 background-color: {self.c_card_bg};
@@ -1367,8 +1402,8 @@ class InternetQualityDialog(QDialog):
                 border-bottom: none;
                 border-top-left-radius: 6px;
                 border-top-right-radius: 6px;
-                padding: 8px 18px;
-                font-size: 13px;
+                padding: 6px 16px;
+                font-size: 12px;
                 font-weight: bold;
                 margin-right: 4px;
             }}
@@ -1387,11 +1422,11 @@ class InternetQualityDialog(QDialog):
 
         # Tab 0: Speed Test
         self.tab_speed = self._create_speed_test_tab()
-        self.tabs.addTab(self.tab_speed, tr("tab_speed_test"))
+        self.tabs.addTab(self.tab_speed, "⚡ Teste de Velocidade (Speed Test)")
 
         # Tab 1: DNS Benchmark
         self.tab_dns = self._create_dns_benchmark_tab()
-        self.tabs.addTab(self.tab_dns, tr("tab_dns_benchmark"))
+        self.tabs.addTab(self.tab_dns, "◆ Benchmark de Servidores DNS")
 
         self.tabs.currentChanged.connect(self.on_tab_changed)
         vbox.addWidget(self.tabs, 1)
@@ -1400,8 +1435,8 @@ class InternetQualityDialog(QDialog):
         btn_box = QHBoxLayout()
         btn_box.setSpacing(10)
 
-        self.btn_copy = QPushButton(tr("btn_copy_report"))
-        self.btn_copy.setFixedHeight(34)
+        self.btn_copy = QPushButton("≡ Copiar Relatório")
+        self.btn_copy.setFixedHeight(32)
         self.btn_copy.setCursor(Qt.PointingHandCursor)
         self.btn_copy.setStyleSheet(f"""
             QPushButton {{
@@ -1409,7 +1444,7 @@ class InternetQualityDialog(QDialog):
                 color: {self.c_text_main};
                 border: 1px solid {self.c_border};
                 border-radius: 6px;
-                padding: 4px 16px;
+                padding: 4px 14px;
                 font-size: 12px;
                 font-weight: bold;
             }}
@@ -1424,8 +1459,8 @@ class InternetQualityDialog(QDialog):
         btn_box.addStretch()
 
         btn_close = QPushButton(tr("btn_close"))
-        btn_close.setFixedHeight(34)
-        btn_close.setFixedWidth(100)
+        btn_close.setFixedHeight(32)
+        btn_close.setFixedWidth(96)
         btn_close.setCursor(Qt.PointingHandCursor)
         btn_close.setStyleSheet(f"""
             QPushButton {{
@@ -1433,7 +1468,7 @@ class InternetQualityDialog(QDialog):
                 color: {self.c_text_main};
                 border: 1px solid {self.c_border};
                 border-radius: 6px;
-                padding: 4px 16px;
+                padding: 4px 14px;
                 font-size: 12px;
                 font-weight: bold;
             }}
@@ -1449,28 +1484,28 @@ class InternetQualityDialog(QDialog):
     def _create_speed_test_tab(self) -> QWidget:
         widget = QWidget()
         vbox = QVBoxLayout(widget)
-        vbox.setContentsMargins(12, 10, 12, 10)
+        vbox.setContentsMargins(10, 8, 10, 8)
         vbox.setSpacing(8)
 
-        # Top Metadata Card (Public IP, ISP, Server PoP + Test Mode/Profile/History)
+        # 1. Top Metadata & Controls Bar (scoped QFrame#speedMetaBar so QLabels stay clean)
         self.card_speed_meta = QFrame()
+        self.card_speed_meta.setObjectName("speedMetaBar")
         self.card_speed_meta.setStyleSheet(f"""
-            QFrame {{
+            QFrame#speedMetaBar {{
                 background-color: {self.c_card_bg};
                 border: 1px solid {self.c_border};
                 border-radius: 6px;
-                padding: 4px;
             }}
         """)
         meta_layout = QHBoxLayout(self.card_speed_meta)
-        meta_layout.setContentsMargins(10, 5, 10, 5)
-        meta_layout.setSpacing(10)
+        meta_layout.setContentsMargins(12, 6, 12, 6)
+        meta_layout.setSpacing(14)
 
-        self.lbl_speed_wan = QLabel("🌐 IP: Identificando...")
+        self.lbl_speed_wan = QLabel("● IP: Identificando...")
         self.lbl_speed_wan.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_text_main};")
-        self.lbl_speed_isp = QLabel("🏢 Provedor: Identificando...")
+        self.lbl_speed_isp = QLabel("Provedor: Identificando...")
         self.lbl_speed_isp.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_accent};")
-        self.lbl_speed_server = QLabel("📍 Servidor: Cloudflare Edge")
+        self.lbl_speed_server = QLabel("Servidor: Cloudflare Edge")
         self.lbl_speed_server.setStyleSheet(f"font-size: 11px; font-weight: 500; color: {self.c_text_sub};")
 
         combo_style = f"""
@@ -1478,7 +1513,7 @@ class InternetQualityDialog(QDialog):
                 background-color: {self.c_bg};
                 color: {self.c_text_main};
                 border: 1px solid {self.c_border};
-                border-radius: 4px;
+                border-radius: 5px;
                 padding: 2px 8px;
                 font-size: 11px;
                 font-weight: bold;
@@ -1495,7 +1530,7 @@ class InternetQualityDialog(QDialog):
         self.combo_speed_mode.setFixedHeight(26)
         self.combo_speed_mode.setStyleSheet(combo_style)
         self.combo_speed_mode.addItem("⚡ Multi-Stream", "multi")
-        self.combo_speed_mode.addItem("🔗 Conexão Única", "single")
+        self.combo_speed_mode.addItem("• Conexão Única", "single")
         self.combo_speed_mode.setToolTip("Multi-Stream mede a largura de banda máxima real da linha; Conexão Única testa limite por fluxo/VPN.")
 
         self.combo_speed_profile = QComboBox()
@@ -1505,7 +1540,7 @@ class InternetQualityDialog(QDialog):
             self.combo_speed_profile.addItem(SPEED_PROFILES[key]["label"], key)
         self.combo_speed_profile.setToolTip("Duração e precisão da amostragem de ping, download e upload.")
 
-        self.btn_speed_history = QPushButton("📊 Histórico")
+        self.btn_speed_history = QPushButton("≡ Histórico")
         self.btn_speed_history.setFixedHeight(26)
         self.btn_speed_history.setCursor(Qt.PointingHandCursor)
         self.btn_speed_history.setStyleSheet(f"""
@@ -1513,7 +1548,7 @@ class InternetQualityDialog(QDialog):
                 background-color: {self.c_bg};
                 color: {self.c_text_main};
                 border: 1px solid {self.c_border};
-                border-radius: 4px;
+                border-radius: 5px;
                 padding: 2px 10px;
                 font-size: 11px;
                 font-weight: bold;
@@ -1532,124 +1567,216 @@ class InternetQualityDialog(QDialog):
         meta_layout.addWidget(self.btn_speed_history)
         vbox.addWidget(self.card_speed_meta)
 
-        # Center Main Area: Left (Speedometer + Real-Time Chart) + Right (6 KPI Cards)
+        # 2. Balanced 2-Column Main Area
         mid_layout = QHBoxLayout()
-        mid_layout.setSpacing(12)
+        mid_layout.setSpacing(10)
 
+        # Left Column (~33%): Speedometer + Bufferbloat Grade Card + Stability/Data Card
         left_col = QVBoxLayout()
-        left_col.setSpacing(6)
-        self.speedometer = SpeedometerWidget(self, is_dark=self.is_dark)
-        self.speed_chart = SpeedChartWidget(self, is_dark=self.is_dark)
-        left_col.addWidget(self.speedometer, 1)
-        left_col.addWidget(self.speed_chart)
-        mid_layout.addLayout(left_col, 1)
+        left_col.setSpacing(8)
 
-        # KPI Cards (3x2 Grid)
-        kpi_grid = QGridLayout()
-        kpi_grid.setSpacing(8)
-
-        self.card_speed_ping = self._create_kpi_card(
-            tr("speed_kpi_ping"), "--- ms", "#a855f7" if self.is_dark else "#7e22ce", sub_val="Jitter: --- | Perda: ---"
-        )
-        self.card_speed_down = self._create_kpi_card(
-            tr("speed_kpi_download"), "--- Mbps", "#38bdf8" if self.is_dark else "#0284c7", sub_val="Pico: --- | Estab: ---"
-        )
-        self.card_speed_up = self._create_kpi_card(
-            tr("speed_kpi_upload"), "--- Mbps", "#10b981" if self.is_dark else "#16a34a", sub_val="Pico: --- | Estab: ---"
-        )
-        self.card_speed_bufferbloat = self._create_kpi_card(
-            "Bufferbloat (Sob Carga)", "Nota ---", "#22d3ee" if self.is_dark else "#0369a1", sub_val="Down: --- | Up: ---"
-        )
-        self.card_speed_transfer = self._create_kpi_card(
-            tr("speed_qoe_transfer"), "--- MB/s", "#f59e0b" if self.is_dark else "#d97706", sub_val="1 GB: ---"
-        )
-        self.card_speed_stability = self._create_kpi_card(
-            "Estabilidade & Dados", "--- %", "#ec4899" if self.is_dark else "#be185d", sub_val="Volume: --- MB"
-        )
-
-        kpi_grid.addWidget(self.card_speed_ping, 0, 0)
-        kpi_grid.addWidget(self.card_speed_down, 0, 1)
-        kpi_grid.addWidget(self.card_speed_up, 1, 0)
-        kpi_grid.addWidget(self.card_speed_bufferbloat, 1, 1)
-        kpi_grid.addWidget(self.card_speed_transfer, 2, 0)
-        kpi_grid.addWidget(self.card_speed_stability, 2, 1)
-
-        mid_layout.addLayout(kpi_grid, 1)
-        vbox.addLayout(mid_layout, 1)
-
-        # QoE Matrix Card (Real-World Experience Assessment)
-        self.card_speed_qoe = QFrame()
-        self.card_speed_qoe.setStyleSheet(f"""
-            QFrame {{
+        gauge_card = QFrame()
+        gauge_card.setObjectName("speedGaugeCard")
+        gauge_card.setStyleSheet(f"""
+            QFrame#speedGaugeCard {{
                 background-color: {self.c_card_bg};
                 border: 1px solid {self.c_border};
                 border-radius: 8px;
-                padding: 6px;
+            }}
+        """)
+        gauge_lay = QVBoxLayout(gauge_card)
+        gauge_lay.setContentsMargins(8, 6, 8, 6)
+        self.speedometer = SpeedometerWidget(self, is_dark=self.is_dark)
+        gauge_lay.addWidget(self.speedometer, 1)
+        left_col.addWidget(gauge_card, 1)
+
+        # Bufferbloat Grade Card
+        self.card_speed_bufferbloat = QFrame()
+        self.card_speed_bufferbloat.setObjectName("bufferbloatCard")
+        self.card_speed_bufferbloat.setStyleSheet(f"""
+            QFrame#bufferbloatCard {{
+                background-color: {self.c_card_bg};
+                border: 1px solid {self.c_border};
+                border-radius: 8px;
+            }}
+        """)
+        bloat_lay = QHBoxLayout(self.card_speed_bufferbloat)
+        bloat_lay.setContentsMargins(10, 8, 10, 8)
+        bloat_lay.setSpacing(10)
+
+        self.lbl_bloat_badge = QLabel("—")
+        self.lbl_bloat_badge.setObjectName("bloatBadge")
+        self.lbl_bloat_badge.setFixedSize(46, 46)
+        self.lbl_bloat_badge.setAlignment(Qt.AlignCenter)
+        self.lbl_bloat_badge.setStyleSheet(f"""
+            QLabel#bloatBadge {{
+                background-color: {self.c_bg};
+                border: 2px solid {self.c_border};
+                border-radius: 8px;
+                font-size: 18px;
+                font-weight: bold;
+                color: {self.c_text_sub};
+            }}
+        """)
+        bloat_lay.addWidget(self.lbl_bloat_badge)
+
+        bloat_txt = QVBoxLayout()
+        bloat_txt.setSpacing(2)
+        bloat_hdr = QLabel("Bufferbloat (Latência sob Carga)")
+        bloat_hdr.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {self.c_text_sub};")
+        bloat_val = QLabel("Aguardando...")
+        bloat_val.setObjectName("val")
+        bloat_val.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {self.c_text_main};")
+        bloat_sub = QLabel("Sob Down: ---  •  Sob Up: ---")
+        bloat_sub.setObjectName("sub")
+        bloat_sub.setStyleSheet(f"font-size: 10px; color: {self.c_text_sub};")
+        bloat_txt.addWidget(bloat_hdr)
+        bloat_txt.addWidget(bloat_val)
+        bloat_txt.addWidget(bloat_sub)
+        bloat_lay.addLayout(bloat_txt, 1)
+        left_col.addWidget(self.card_speed_bufferbloat)
+
+        # Stability & Data Card
+        self.card_speed_stability = self._create_kpi_card(
+            "Estabilidade & Volume",
+            "--- %",
+            "#ec4899" if self.is_dark else "#be185d",
+            sub_val="Dados transferidos: --- MB",
+            large_val=False,
+        )
+        left_col.addWidget(self.card_speed_stability)
+        mid_layout.addLayout(left_col, 1)
+
+        # Right Column (~67%): 3 Hero KPIs (1x3) + Real-time Chart + QoE 1x4
+        right_col = QVBoxLayout()
+        right_col.setSpacing(8)
+
+        hero_row = QHBoxLayout()
+        hero_row.setSpacing(8)
+
+        self.card_speed_down = self._create_kpi_card(
+            "▼ DOWNLOAD",
+            "--- Mbps",
+            "#38bdf8" if self.is_dark else "#0284c7",
+            sub_val="Pico: ---  •  Estab: ---",
+            badge_text="Multi",
+            large_val=True,
+        )
+        self.card_speed_up = self._create_kpi_card(
+            "▲ UPLOAD",
+            "--- Mbps",
+            "#10b981" if self.is_dark else "#16a34a",
+            sub_val="Pico: ---  •  Estab: ---",
+            badge_text="Multi",
+            large_val=True,
+        )
+        self.card_speed_ping = self._create_kpi_card(
+            "● LATÊNCIA (PING)",
+            "--- ms",
+            "#a855f7" if self.is_dark else "#7e22ce",
+            sub_val="Mín: ---  •  Máx: ---  •  Jitter: ---",
+            badge_text="Idle",
+            large_val=True,
+        )
+
+        hero_row.addWidget(self.card_speed_down, 1)
+        hero_row.addWidget(self.card_speed_up, 1)
+        hero_row.addWidget(self.card_speed_ping, 1)
+        right_col.addLayout(hero_row)
+
+        # Real-time Dual-Series Chart
+        self.speed_chart = SpeedChartWidget(self, is_dark=self.is_dark)
+        right_col.addWidget(self.speed_chart, 1)
+
+        # QoE Matrix Card (1x4 clean horizontal cards, zero duplication)
+        self.card_speed_qoe = QFrame()
+        self.card_speed_qoe.setObjectName("qoeContainer")
+        self.card_speed_qoe.setStyleSheet(f"""
+            QFrame#qoeContainer {{
+                background-color: {self.c_card_bg};
+                border: 1px solid {self.c_border};
+                border-radius: 8px;
             }}
         """)
         qoe_box = QVBoxLayout(self.card_speed_qoe)
-        qoe_box.setContentsMargins(12, 8, 12, 8)
-        qoe_box.setSpacing(8)
+        qoe_box.setContentsMargins(10, 7, 10, 8)
+        qoe_box.setSpacing(6)
 
-        lbl_qoe_title = QLabel(f"⭐ {tr('speed_qoe_title')}")
-        lbl_qoe_title.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_accent};")
+        lbl_qoe_title = QLabel(f"★ {tr('speed_qoe_title')}")
+        lbl_qoe_title.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {self.c_accent};")
         qoe_box.addWidget(lbl_qoe_title)
 
-        qoe_grid = QGridLayout()
-        qoe_grid.setSpacing(10)
+        qoe_grid = QHBoxLayout()
+        qoe_grid.setSpacing(8)
 
-        def _build_qoe_panel(icon: str, title: str):
+        def _build_qoe_panel(obj_name: str, symbol: str, title: str, accent: str):
             p = QFrame()
+            p.setObjectName(obj_name)
             p.setStyleSheet(f"""
-                QFrame {{
+                QFrame#{obj_name} {{
                     background-color: {self.c_bg};
                     border: 1px solid {self.c_border};
+                    border-top: 2px solid {accent};
                     border-radius: 6px;
-                    padding: 4px;
                 }}
             """)
             b = QVBoxLayout(p)
             b.setContentsMargins(8, 6, 8, 6)
-            b.setSpacing(2)
-            lt = QLabel(f"{icon}  {title}")
-            lt.setStyleSheet(f"font-size: 11px; font-weight: bold; color: {self.c_text_sub};")
-            ls = QLabel("Aguardando teste...")
+            b.setSpacing(3)
+            lt = QLabel(f"{symbol} {title}")
+            lt.setStyleSheet(f"font-size: 10px; font-weight: bold; color: {self.c_text_sub};")
+            ls = QLabel("Aguardando...")
             ls.setStyleSheet(f"font-size: 12px; font-weight: bold; color: {self.c_text_main};")
             ls.setObjectName("qoe_score")
-            ld = QLabel("As métricas serão avaliadas ao final do Speed Test.")
+            ld = QLabel("Será avaliado ao final.")
             ld.setStyleSheet(f"font-size: 10px; color: {self.c_text_sub};")
             ld.setWordWrap(True)
             ld.setObjectName("qoe_desc")
             b.addWidget(lt)
             b.addWidget(ls)
             b.addWidget(ld)
+            b.addStretch()
             return p
 
-        self.panel_qoe_stream = _build_qoe_panel("🎬", tr("speed_qoe_streaming"))
-        self.panel_qoe_game = _build_qoe_panel("🎮", tr("speed_qoe_gaming"))
-        self.panel_qoe_calls = _build_qoe_panel("📞", tr("speed_qoe_calls"))
-        self.panel_qoe_trans = _build_qoe_panel("📁", tr("speed_qoe_transfer"))
+        self.panel_qoe_stream = _build_qoe_panel("qoeStream", "▶", "Streaming 4K/8K", "#38bdf8" if self.is_dark else "#0284c7")
+        self.panel_qoe_game = _build_qoe_panel("qoeGame", "◆", "Jogos Online", "#a855f7" if self.is_dark else "#7e22ce")
+        self.panel_qoe_calls = _build_qoe_panel("qoeCalls", "●", "Videochamadas HD", "#10b981" if self.is_dark else "#16a34a")
 
-        qoe_grid.addWidget(self.panel_qoe_stream, 0, 0)
-        qoe_grid.addWidget(self.panel_qoe_game, 0, 1)
-        qoe_grid.addWidget(self.panel_qoe_calls, 1, 0)
-        qoe_grid.addWidget(self.panel_qoe_trans, 1, 1)
+        # 4th card in QoE row is Transfer Rate (keeps self.card_speed_transfer & self.panel_qoe_trans unified!)
+        self.panel_qoe_trans = self._create_kpi_card(
+            "▼▲ Transferência Real",
+            "--- MB/s",
+            "#f59e0b" if self.is_dark else "#d97706",
+            sub_val="1 GB ↓ ---  •  ↑ ---",
+            large_val=False,
+            bg_override=self.c_bg,
+            obj_name="qoeTransferCard",
+        )
+        self.card_speed_transfer = self.panel_qoe_trans
+
+        qoe_grid.addWidget(self.panel_qoe_stream, 1)
+        qoe_grid.addWidget(self.panel_qoe_game, 1)
+        qoe_grid.addWidget(self.panel_qoe_calls, 1)
+        qoe_grid.addWidget(self.panel_qoe_trans, 1)
 
         qoe_box.addLayout(qoe_grid)
-        vbox.addWidget(self.card_speed_qoe)
+        right_col.addWidget(self.card_speed_qoe)
 
-        # Progress and Action Controls
+        mid_layout.addLayout(right_col, 2)
+        vbox.addLayout(mid_layout, 1)
+
+        # 3. Progress and Action Controls
         ctrl_box = QHBoxLayout()
         ctrl_box.setSpacing(12)
 
         prog_layout = QVBoxLayout()
         prog_layout.setSpacing(3)
         self.lbl_speed_status = QLabel("Pronto para iniciar o teste de velocidade.")
-        self.lbl_speed_status.setStyleSheet(f"font-size: 12px; font-weight: 500; color: {self.c_text_sub};")
+        self.lbl_speed_status.setStyleSheet(f"font-size: 11px; font-weight: 500; color: {self.c_text_sub};")
         prog_layout.addWidget(self.lbl_speed_status)
 
         self.speed_prog_bar = QProgressBar()
-        self.speed_prog_bar.setFixedHeight(8)
+        self.speed_prog_bar.setFixedHeight(7)
         self.speed_prog_bar.setTextVisible(False)
         self.speed_prog_bar.setRange(0, 100)
         self.speed_prog_bar.setValue(0)
@@ -1657,7 +1784,7 @@ class InternetQualityDialog(QDialog):
             QProgressBar {{
                 background-color: {self.c_card_bg};
                 border: 1px solid {self.c_border};
-                border-radius: 4px;
+                border-radius: 3px;
             }}
             QProgressBar::chunk {{
                 background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #0284c7, stop:1 #38bdf8);
@@ -1668,7 +1795,7 @@ class InternetQualityDialog(QDialog):
         ctrl_box.addLayout(prog_layout, 1)
 
         self.btn_speed_toggle = QPushButton(tr("btn_cancel_speed"))
-        self.btn_speed_toggle.setFixedHeight(36)
+        self.btn_speed_toggle.setFixedHeight(34)
         self.btn_speed_toggle.setFixedWidth(180)
         self.btn_speed_toggle.setCursor(Qt.PointingHandCursor)
         self._update_speed_btn_style(is_running=True)
@@ -1970,21 +2097,21 @@ class InternetQualityDialog(QDialog):
 
         # 5. Recommendation banner card
         self.rec_card = QFrame()
+        self.rec_card.setObjectName("dnsRecCard")
         self.rec_card.setStyleSheet(f"""
-            QFrame {{
+            QFrame#dnsRecCard {{
                 background-color: {self.c_rec_bg};
                 border: 1px solid {self.c_border};
                 border-left: 4px solid {self.c_rec_border};
                 border-radius: 6px;
-                padding: 8px;
             }}
         """)
         rec_box = QHBoxLayout(self.rec_card)
         rec_box.setContentsMargins(10, 6, 10, 6)
         rec_box.setSpacing(10)
 
-        self.lbl_rec_icon = QLabel("💡")
-        self.lbl_rec_icon.setStyleSheet("font-size: 20px;")
+        self.lbl_rec_icon = QLabel("★")
+        self.lbl_rec_icon.setStyleSheet(f"font-size: 18px; color: {self.c_accent};")
         rec_box.addWidget(self.lbl_rec_icon)
 
         self.lbl_recommendation = QLabel("Aguardando conclusão do teste para formular recomendação de desempenho...")
@@ -1995,28 +2122,63 @@ class InternetQualityDialog(QDialog):
 
         return widget
 
-    def _create_kpi_card(self, title: str, default_val: str, accent_color: str, sub_val: str = "") -> QFrame:
+    def _create_kpi_card(
+        self,
+        title: str,
+        default_val: str,
+        accent_color: str,
+        sub_val: str = "",
+        badge_text: str = "",
+        large_val: bool = False,
+        bg_override: str = "",
+        obj_name: str = "",
+    ) -> QFrame:
         card = QFrame()
+        card_id = obj_name or f"kpiCard_{abs(hash((title, large_val))) % 100000}"
+        card.setObjectName(card_id)
+        bg = bg_override or self.c_card_bg
         card.setStyleSheet(f"""
-            QFrame {{
-                background-color: {self.c_card_bg};
+            QFrame#{card_id} {{
+                background-color: {bg};
                 border: 1px solid {self.c_border};
                 border-top: 3px solid {accent_color};
-                border-radius: 6px;
-                padding: 4px;
+                border-radius: 8px;
             }}
         """)
         box = QVBoxLayout(card)
         box.setContentsMargins(10, 8, 10, 8)
-        box.setSpacing(2)
+        box.setSpacing(3)
+
+        top_row = QHBoxLayout()
+        top_row.setContentsMargins(0, 0, 0, 0)
+        top_row.setSpacing(6)
 
         lbl_t = QLabel(title)
-        lbl_t.setStyleSheet(f"font-size: 11px; color: {self.c_text_sub}; font-weight: 600;")
-        lbl_v = QLabel(default_val)
-        lbl_v.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {self.c_text_main};")
-        lbl_v.setObjectName("val")
+        lbl_t.setStyleSheet(f"font-size: 10px; color: {self.c_text_sub}; font-weight: bold;")
+        top_row.addWidget(lbl_t, 1)
 
-        box.addWidget(lbl_t)
+        if badge_text:
+            lbl_b = QLabel(badge_text)
+            lbl_b.setObjectName("badge")
+            lbl_b.setStyleSheet(f"""
+                QLabel#badge {{
+                    background-color: {self.c_bg};
+                    color: {accent_color};
+                    border: 1px solid {self.c_border};
+                    border-radius: 4px;
+                    padding: 1px 6px;
+                    font-size: 10px;
+                    font-weight: bold;
+                }}
+            """)
+            top_row.addWidget(lbl_b)
+        box.addLayout(top_row)
+
+        val_px = 21 if large_val else 14
+        lbl_v = QLabel(default_val)
+        lbl_v.setStyleSheet(f"font-size: {val_px}px; font-weight: bold; color: {self.c_text_main};")
+        lbl_v.setObjectName("val")
+        lbl_v.setProperty("val_px", val_px)
         box.addWidget(lbl_v)
 
         if sub_val:
@@ -2027,16 +2189,21 @@ class InternetQualityDialog(QDialog):
 
         return card
 
-    def _set_kpi_val(self, card: QFrame, text: str, custom_color: str = "", sub_text: str = ""):
+    def _set_kpi_val(self, card: QFrame, text: str, custom_color: str = "", sub_text: str = "", badge_text: str = ""):
         lbl = card.findChild(QLabel, "val")
         if lbl:
             lbl.setText(text)
             if custom_color:
-                lbl.setStyleSheet(f"font-size: 13px; font-weight: bold; color: {custom_color};")
+                val_px = lbl.property("val_px") or 14
+                lbl.setStyleSheet(f"font-size: {val_px}px; font-weight: bold; color: {custom_color};")
         if sub_text:
             lbl_sub = card.findChild(QLabel, "sub")
             if lbl_sub:
                 lbl_sub.setText(sub_text)
+        if badge_text:
+            lbl_badge = card.findChild(QLabel, "badge")
+            if lbl_badge:
+                lbl_badge.setText(badge_text)
 
     # --------------------------------------------------------------------------
     # SPEED TEST ENGINE SLOTS & METHODS
@@ -2054,12 +2221,23 @@ class InternetQualityDialog(QDialog):
         self.speedometer.reset()
         self.speed_chart.reset()
         self.speed_prog_bar.setValue(0)
-        self._set_kpi_val(self.card_speed_ping, "--- ms", sub_text="Jitter: --- | Perda: ---")
-        self._set_kpi_val(self.card_speed_down, "--- Mbps", sub_text="Pico: --- | Estab: ---")
-        self._set_kpi_val(self.card_speed_up, "--- Mbps", sub_text="Pico: --- | Estab: ---")
-        self._set_kpi_val(self.card_speed_bufferbloat, "Nota ---", sub_text="Down: --- | Up: ---")
-        self._set_kpi_val(self.card_speed_transfer, "--- MB/s", sub_text="1 GB: ---")
-        self._set_kpi_val(self.card_speed_stability, "--- %", sub_text="Volume: --- MB")
+        self._set_kpi_val(self.card_speed_ping, "--- ms", custom_color=self.c_text_main, sub_text="Mín: ---  •  Máx: ---  •  Jitter: ---", badge_text="Idle")
+        self._set_kpi_val(self.card_speed_down, "--- Mbps", custom_color=self.c_text_main, sub_text="Pico: ---  •  Estab: ---", badge_text="Multi")
+        self._set_kpi_val(self.card_speed_up, "--- Mbps", custom_color=self.c_text_main, sub_text="Pico: ---  •  Estab: ---", badge_text="Multi")
+        self._set_kpi_val(self.card_speed_bufferbloat, "Aguardando...", custom_color=self.c_text_main, sub_text="Sob Down: ---  •  Sob Up: ---")
+        self.lbl_bloat_badge.setText("—")
+        self.lbl_bloat_badge.setStyleSheet(f"""
+            QLabel#bloatBadge {{
+                background-color: {self.c_bg};
+                border: 2px solid {self.c_border};
+                border-radius: 8px;
+                font-size: 18px;
+                font-weight: bold;
+                color: {self.c_text_sub};
+            }}
+        """)
+        self._set_kpi_val(self.card_speed_transfer, "--- MB/s", custom_color=self.c_text_main, sub_text="1 GB ↓ ---  •  ↑ ---")
+        self._set_kpi_val(self.card_speed_stability, "--- %", custom_color=self.c_text_main, sub_text="Dados transferidos: --- MB")
         self.lbl_speed_status.setText("Iniciando Speed Test completo...")
 
         profile = self.combo_speed_profile.currentData() or "standard"
@@ -2120,10 +2298,15 @@ class InternetQualityDialog(QDialog):
 
     def on_speed_meta(self, meta: dict):
         self.speed_meta = meta
-        self.lbl_speed_wan.setText(f"🌐 IP: {meta.get('ip', 'N/D')}")
-        self.lbl_speed_isp.setText(f"🏢 Provedor: {meta.get('isp', 'N/D')}")
-        self.lbl_speed_server.setText(f"📍 Servidor: {meta.get('server', 'Cloudflare Edge')}")
-        self._set_kpi_val(self.card_wan, meta.get("ip", "N/D"), self.c_accent)
+        ip_txt = meta.get("ip", "N/D")
+        isp_txt = meta.get("isp", "N/D")
+        srv_txt = meta.get("server", "Cloudflare Edge")
+        self.lbl_speed_wan.setText(f"● IP: {ip_txt}")
+        isp_short = (isp_txt[:34] + "…") if len(isp_txt) > 35 else isp_txt
+        self.lbl_speed_isp.setText(f"Provedor: {isp_short}")
+        self.lbl_speed_isp.setToolTip(isp_txt)
+        self.lbl_speed_server.setText(f"Servidor: {srv_txt}")
+        self._set_kpi_val(self.card_wan, ip_txt, self.c_accent)
 
     def on_speed_ping_sample(self, ping: float, jitter: float):
         self.speedometer.set_value(ping, max_val=150.0, sub_text=f"Jitter: {jitter:.1f} ms")
@@ -2140,7 +2323,8 @@ class InternetQualityDialog(QDialog):
             self.card_speed_ping,
             f"{med:.1f} ms",
             custom_color=color,
-            sub_text=f"Min {pmin:.1f} | Máx {pmax:.1f} | Jitter {jit:.1f} | Perda {loss:.0f}%",
+            sub_text=f"Mín {pmin:.1f}  •  Máx {pmax:.1f}  •  Jitter {jit:.1f} ms",
+            badge_text=f"{loss:.0f}% perda",
         )
 
     def on_speed_sample(self, phase: str, cur_mbps: float, peak_mbps: float, progress_pct: int):
@@ -2170,6 +2354,9 @@ class InternetQualityDialog(QDialog):
 
         self.speed_chart.add_sample(phase, cur_mbps, streams=streams, bytes_mb=bytes_mb)
 
+        target_card = self.card_speed_down if phase == "download" else self.card_speed_up
+        self._set_kpi_val(target_card, f"{cur_mbps:.1f} Mbps", badge_text=f"{streams}x")
+
         if loaded_ping is not None:
             tag = "Sob Down" if phase == "download" else "Sob Up"
             self._set_kpi_val(self.card_speed_bufferbloat, f"{loaded_ping:.0f} ms", sub_text=f"{tag} ({streams}x)")
@@ -2183,7 +2370,7 @@ class InternetQualityDialog(QDialog):
         )
         real_mbs = avg_mbps / 8.0
         sec_1gb = int(1024 / max(0.05, real_mbs))
-        self._set_kpi_val(self.card_speed_transfer, f"~{real_mbs:.1f} MB/s", sub_text=f"1 GB em ~{sec_1gb}s")
+        self._set_kpi_val(self.card_speed_transfer, f"~{real_mbs:.1f} MB/s", sub_text=f"1 GB ↓ ~{sec_1gb}s")
 
     def on_speed_upload_finished(self, avg_mbps: float, peak_mbps: float):
         color = "#10b981" if self.is_dark else "#16a34a"
@@ -2210,47 +2397,64 @@ class InternetQualityDialog(QDialog):
         bloat = summary.get("bufferbloat", {})
 
         self.lbl_speed_status.setText(
-            f"Concluído: {dl:.1f} Mbps ↓ ({dl_streams}x) | {ul:.1f} Mbps ↑ ({ul_streams}x) | "
-            f"{ping:.1f} ms | Bufferbloat {bloat.get('grade', '—')} | Dados: {dl_mb + ul_mb:.1f} MB"
+            f"Concluído: ▼ {dl:.1f} Mbps ({dl_streams}x)  |  ▲ {ul:.1f} Mbps ({ul_streams}x)  |  "
+            f"Ping {ping:.1f} ms  |  Bufferbloat {bloat.get('grade', '—')}  |  {dl_mb + ul_mb:.0f} MB transferidos"
         )
 
-        self.speedometer.set_phase("CONCLUÍDO", unit="Mbps", sub_text=f"Down {dl:.1f} | Up {ul:.1f}")
+        self.speedometer.set_phase("CONCLUÍDO", unit="Mbps", sub_text=f"▼ {dl:.1f}  |  ▲ {ul:.1f} Mbps")
         self.speedometer.set_value(dl)
-        self.speed_chart.set_summary_info(f"Down {dl_streams}x ({dl_mb:.0f} MB) | Up {ul_streams}x ({ul_mb:.0f} MB)")
+        self.speed_chart.set_summary_info(f"Down {dl_streams}x ({dl_mb:.0f} MB)  |  Up {ul_streams}x ({ul_mb:.0f} MB)")
 
-        # Update detailed KPI cards
+        # Update Hero KPI cards
         dl_col = "#38bdf8" if self.is_dark else "#0284c7"
         ul_col = "#10b981" if self.is_dark else "#16a34a"
         self._set_kpi_val(
             self.card_speed_down,
             f"{dl:.1f} Mbps",
             custom_color=dl_col,
-            sub_text=f"Pico {summary.get('download_peak', dl):.1f} | Estab {dl_stab:.0f}% | {dl_mb:.0f}MB ({dl_streams}x)",
+            sub_text=f"Pico {summary.get('download_peak', dl):.1f}  •  Estab {dl_stab:.0f}%  •  {dl_mb:.0f} MB",
+            badge_text=f"{dl_streams}x",
         )
         self._set_kpi_val(
             self.card_speed_up,
             f"{ul:.1f} Mbps",
             custom_color=ul_col,
-            sub_text=f"Pico {summary.get('upload_peak', ul):.1f} | Estab {ul_stab:.0f}% | {ul_mb:.0f}MB ({ul_streams}x)",
+            sub_text=f"Pico {summary.get('upload_peak', ul):.1f}  •  Estab {ul_stab:.0f}%  •  {ul_mb:.0f} MB",
+            badge_text=f"{ul_streams}x",
         )
 
+        # Update Bufferbloat Badge & Card
+        bloat_grade = bloat.get("grade", "—")
         bloat_col = bloat.get("color_dark" if self.is_dark else "color_light", self.c_accent)
         lp_d = summary.get("loaded_ping_down")
         lp_u = summary.get("loaded_ping_up")
-        lp_d_str = f"{lp_d:.0f}ms" if lp_d is not None else "—"
-        lp_u_str = f"{lp_u:.0f}ms" if lp_u is not None else "—"
+        lp_d_str = f"{lp_d:.0f} ms" if lp_d is not None else "—"
+        lp_u_str = f"{lp_u:.0f} ms" if lp_u is not None else "—"
+        self.lbl_bloat_badge.setText(bloat_grade)
+        self.lbl_bloat_badge.setStyleSheet(f"""
+            QLabel#bloatBadge {{
+                background-color: {self.c_bg};
+                border: 2px solid {bloat_col};
+                border-radius: 8px;
+                font-size: 18px;
+                font-weight: bold;
+                color: {bloat_col};
+            }}
+        """)
         self._set_kpi_val(
             self.card_speed_bufferbloat,
-            f"Nota {bloat.get('grade', '—')} ({bloat.get('status', '')})",
+            bloat.get("status", "—"),
             custom_color=bloat_col,
-            sub_text=f"Sob Down: {lp_d_str} | Sob Up: {lp_u_str}",
+            sub_text=f"Sob Down: {lp_d_str}  •  Sob Up: {lp_u_str}",
         )
 
         avg_stab = (dl_stab + ul_stab) / 2.0 if (dl_stab > 0 and ul_stab > 0) else max(dl_stab, ul_stab)
+        total_mb = dl_mb + ul_mb
+        vol_txt = f"{total_mb / 1024.0:.2f} GB" if total_mb >= 1024.0 else f"{total_mb:.1f} MB"
         self._set_kpi_val(
             self.card_speed_stability,
             f"{avg_stab:.1f}%",
-            sub_text=f"Total transferido: {dl_mb + ul_mb:.1f} MB",
+            sub_text=f"Volume total: {vol_txt} ({dl_mb:.0f}↓ / {ul_mb:.0f}↑ MB)",
         )
 
         qoe = summary.get("qoe", {})
@@ -2258,26 +2462,32 @@ class InternetQualityDialog(QDialog):
         self._set_kpi_val(
             self.card_speed_transfer,
             trans_data.get("rate", f"~{dl/8.0:.1f} MB/s"),
-            sub_text=f"1 GB ↓ {trans_data.get('dl_1gb', '—')} | ↑ {trans_data.get('ul_1gb', '—')}",
+            custom_color="#f59e0b" if self.is_dark else "#d97706",
+            sub_text=f"1 GB ↓ {trans_data.get('dl_1gb', '—')}  •  ↑ {trans_data.get('ul_1gb', '—')}",
         )
 
-        # Update QoE Panels
+        # Update QoE Panels with crisp Unicode stars (★ / ☆)
         stream_data = qoe.get("streaming", {})
         game_data = qoe.get("gaming", {})
         calls_data = qoe.get("calls", {})
+
+        def _fmt_stars(raw_score: str) -> str:
+            n = raw_score.count("⭐")
+            return ("★" * n) + ("☆" * max(0, 5 - n)) if n else raw_score
 
         def _update_qoe_panel(panel: QFrame, score: str, status: str, desc: str):
             lbl_s = panel.findChild(QLabel, "qoe_score")
             lbl_d = panel.findChild(QLabel, "qoe_desc")
             if lbl_s:
-                lbl_s.setText(f"{score} {status}")
+                stars = _fmt_stars(score)
+                star_col = "#facc15" if self.is_dark else "#b45309"
+                lbl_s.setText(f"<span style='color:{star_col};'>{stars}</span> {status}")
             if lbl_d:
                 lbl_d.setText(desc)
 
         _update_qoe_panel(self.panel_qoe_stream, stream_data.get("score", "⭐⭐⭐⭐"), stream_data.get("status", ""), stream_data.get("desc", ""))
         _update_qoe_panel(self.panel_qoe_game, game_data.get("score", "⭐⭐⭐⭐"), game_data.get("status", ""), game_data.get("desc", ""))
         _update_qoe_panel(self.panel_qoe_calls, calls_data.get("score", "⭐⭐⭐⭐"), calls_data.get("status", ""), calls_data.get("desc", ""))
-        _update_qoe_panel(self.panel_qoe_trans, trans_data.get("rate", "---"), "", trans_data.get("desc", ""))
 
         try:
             append_speed_history(summary)

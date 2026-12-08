@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.14.0"
+APP_VERSION = "2.14.1"
 APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,15 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.14.1",
+        "date": "08/12/2026",
+        "title": "Correção de Upload em Fibra (Escalonamento Multi-Stream) & Redesign UI/UX Completo do Speed Test",
+        "notes": [
+            "Correção do gargalo de upload em links de alta velocidade (`core/speed_test_engine.py`): escalonamento adaptativo de conexões HTTP/1.1 Keep-Alive com ramp-up dinâmico (até 28x/32x/40x conforme RTT e banda de download), remoção do teto fixo de `SO_SNDBUF` e filtragem de pico isolado no jitter.",
+            "Redesign completo de UI/UX da janela de Teste de Velocidade e Benchmark DNS (`ui/internet_test_dialog.py`): escopo QSS por `QFrame#<id>` eliminando bordas duplicadas em `QLabel`, layout NOC balanceado em 2 colunas que cabe perfeitamente em `1366×768`, 3 Hero KPIs (Download, Upload, Ping) com badges, selo visual colorido de Bufferbloat (`A+..F`), gráfico amplo com eixo Y limpo e gradiente, matriz QoE 1×4 unificada e símbolos Unicode nítidos sem quadrados.",
+        ],
+    },
     {
         "version": "v2.14.0",
         "date": "08/12/2026",
