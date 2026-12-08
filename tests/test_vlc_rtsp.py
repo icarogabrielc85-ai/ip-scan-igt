@@ -108,7 +108,18 @@ class TestVlcInstallAndRtspCopy(unittest.TestCase):
             self.assertTrue(ok)
             cmd = mock_popen.call_args[0][0]
             self.assertEqual(cmd[:3], ["flatpak", "run", "org.videolan.VLC"])
-            self.assertEqual(cmd[-1], "rtsp://192.168.1.10:554/live")
+            self.assertNotIn("--rtsp-tcp", cmd)
+            self.assertIn("rtsp://192.168.1.10:554/live", cmd)
+            self.assertIn("env", mock_popen.call_args[1])
+
+        with patch("core.onvif_engine.find_video_player", return_value=("/usr/bin/vlc", "vlc")), \
+             patch("core.onvif_engine.subprocess.Popen") as mock_popen:
+            ok = launch_video_player("rtsp://192.168.1.10:554/live", preferred_override="vlc")
+            self.assertTrue(ok)
+            cmd = mock_popen.call_args[0][0]
+            self.assertEqual(cmd[0], "/usr/bin/vlc")
+            self.assertNotIn("--rtsp-tcp", cmd)
+            self.assertIn(":rtsp-tcp", cmd)
 
         with patch("core.onvif_engine.find_video_player", return_value=("/usr/bin/ffplay", "ffplay")) as mock_find, \
              patch("core.onvif_engine.subprocess.Popen") as mock_popen:

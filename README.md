@@ -1,4 +1,4 @@
-# 🔍 IP Scan IGT (Linux & Windows) — v2.15.0
+# 🔍 IP Scan IGT (Linux & Windows) — v2.15.1
 
 **IP Scan IGT** é uma ferramenta gráfica profissional de escaneamento, auditoria, segurança e diagnóstico de redes locais (LAN) inspirada no *Advanced IP Scanner*, desenvolvida em **Python 3** e **PyQt5** com suporte nativo multiplataforma (**Linux** e **Windows 10/11**).
 
@@ -61,19 +61,19 @@ executar_windows.bat
 
 ---
 
-## 📦 Downloads Oficiais Pré-Compilados (Releases v2.15.0)
+## 📦 Downloads Oficiais Pré-Compilados (Releases v2.15.1)
 
 Baixe os instaladores prontos direto na aba **[Releases](https://github.com/icarogabrielc85-ai/ip-scan-igt/releases)**:
 
 ### 🐧 Para Linux (Ubuntu, Debian, Linux Mint, Pop!_OS, Kali):
-- **`ipscan-igt_2.15.0_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
+- **`ipscan-igt_2.15.1_amd64.deb`** — Pacote Debian oficial. Instale com duplo-clique ou pelo terminal:
   ```bash
-  sudo apt install ./ipscan-igt_2.15.0_amd64.deb
+  sudo apt install ./ipscan-igt_2.15.1_amd64.deb
   ```
 - **`IPScanIGT`** — Executável binário portátil x64 autônomo para qualquer distribuição Linux.
 
 ### 🪟 Para Windows 10 e Windows 11:
-- **`IPScanIGT-Setup-2.15.0.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
+- **`IPScanIGT-Setup-2.15.1.exe`** — Instalador assistente completo (Inno Setup) com atalhos na Área de Trabalho e Menu Iniciar.
 - **`IPScanIGT.msi`** — Instalador corporativo padrão WiX MSI.
 - **`IPScanIGT.exe`** — Executável portátil standalone (executa direto sem instalação).
 - **`CameraIE_Configurador_IGT.exe`** — Configurador standalone com elevação UAC para ativar IE / Microsoft Edge (Modo IE), ActiveX, Sites Confiáveis e restaurar padrão para câmeras.

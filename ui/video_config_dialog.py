@@ -305,7 +305,9 @@ class VideoConfigDialog(QDialog):
             res_str = f"-x {w} -y {h}" if player != "vlc" else f"--width={w} --height={h}"
 
         if player == "vlc":
-            cmd = f"vlc --rtsp-{transport} {'--network-caching=300 ' if low_lat else ''}{res_str} rtsp://<ip>:554/live"
+            trans_opt = "--avformat-options=rtsp_transport=tcp" if transport == "tcp" else ""
+            item_opt = ":rtsp-tcp" if transport == "tcp" else ""
+            cmd = f"vlc {trans_opt} {'--network-caching=300 ' if low_lat else ''}{res_str} rtsp://<ip>:554/live {item_opt}"
         else:
             flags = "-fflags nobuffer -flags low_delay -framedrop -infbuf" if low_lat else ""
             exit_flag = "-autoexit" if auto_exit else ""

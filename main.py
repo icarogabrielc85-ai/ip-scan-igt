@@ -1275,6 +1275,7 @@ class MainWindow(QMainWindow):
         self.details_table.verticalHeader().setVisible(False)
         self.details_table.verticalHeader().setDefaultSectionSize(22)
         self.details_table.setAlternatingRowColors(True)
+        self.details_table.itemDoubleClicked.connect(self.on_details_item_double_clicked)
         right_box.addWidget(self.details_table)
 
         # Categorized action buttons organized into 2 clean compact rows
@@ -2218,6 +2219,8 @@ class MainWindow(QMainWindow):
                 "Atualização Concluída",
                 f"{message}\n\nO aplicativo será reiniciado agora automaticamente."
             )
+            self._force_quit = True
+            self.close()
             from core.updater_engine import restart_application
             restart_application()
         elif success:
@@ -2816,7 +2819,10 @@ class MainWindow(QMainWindow):
             pass
 
         from core.onvif_engine import launch_video_player
+        from core.rtsp_credentials_db import strip_rtsp_credentials
         title = f"Câmera IP {target_ip or ''} — IP Scan IGT".strip()
+        if hasattr(self, "lbl_stats") and self.lbl_stats:
+            self.lbl_stats.setText(f"🎬 Abrindo stream RTSP: {strip_rtsp_credentials(real_url, mask=True)}")
         launched = launch_video_player(real_url, title=title)
         if not launched:
             from ui.vlc_install_dialog import show_vlc_install_dialog
@@ -2855,6 +2861,23 @@ class MainWindow(QMainWindow):
         QApplication.clipboard().setText(rtsp_url)
         self.lbl_stats.setText(f"Endereço RTSP copiado para a área de transferência: {masked_display}")
         return rtsp_url
+
+    def on_details_item_double_clicked(self, item):
+        if not item:
+            return
+        row = item.row()
+        val_item = self.details_table.item(row, 1)
+        if not val_item:
+            return
+        text = (val_item.text() or "").strip()
+        if "rtsp://" in text.lower():
+            m = re.search(r"(rtsps?://\S+)", text, re.IGNORECASE)
+            if m:
+                self.launch_rtsp_stream(m.group(1), ip=self.get_selected_or_current_ip())
+        elif "http://" in text.lower() or "https://" in text.lower():
+            m = re.search(r"(https?://[^\s\)]+)", text, re.IGNORECASE)
+            if m:
+                QDesktopServices.openUrl(QUrl(m.group(1)))
 
     def on_tree_item_double_clicked(self, item: QTreeWidgetItem, column: int):
         # Se o usuário deu duplo-clique na coluna 2 (Apelido) de um item principal, abre edição direta na célula
@@ -3365,13 +3388,16 @@ class MainWindow(QMainWindow):
             open_smb(ip)
 
     def get_selected_or_current_ip(self) -> str:
-        ip = self.oscilloscope.current_ip
-        if not ip:
-            tree = self.get_active_tree()
-            items = tree.selectedItems()
-            if items:
-                ip = items[0].data(2, Qt.UserRole) or ""
-        return ip
+        tree = self.get_active_tree()
+        items = tree.selectedItems() if tree else []
+        if items:
+            it = items[0]
+            if it.parent() is not None:
+                it = it.parent()
+            sel_ip = it.data(2, Qt.UserRole) or ""
+            if sel_ip:
+                return sel_ip
+        return self.oscilloscope.current_ip or ""
 
     def open_rdp_connection(self, ip: str):
         if not ip:
@@ -3480,8 +3506,9 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Erro WoL", f"Falha ao enviar pacote Wake-on-LAN para o MAC {rec.mac}.")
 
     def action_open_rtsp(self):
-        ip = self.oscilloscope.current_ip
+        ip = self.get_selected_or_current_ip()
         if not ip:
+            QMessageBox.information(self, "Assistir RTSP", "Selecione um dispositivo ou câmera na tabela primeiro.")
             return
         rec = self.records.get(ip) or self.fav_records.get(ip)
         rtsp = rec.rtsp_url if rec and rec.rtsp_url else f"rtsp://{ip}:554/"

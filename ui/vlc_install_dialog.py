@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
 )
 
+from core.config_paths import build_clean_subprocess_env
 from core.i18n import tr
 from core.onvif_engine import is_ffplay_installed, launch_video_player
 
@@ -94,16 +95,17 @@ def launch_in_terminal(cmd_str: str) -> bool:
             return False
 
     terms = ["x-terminal-emulator", "konsole", "gnome-terminal", "xfce4-terminal", "xterm"]
+    clean_env = build_clean_subprocess_env()
     for t in terms:
         p = shutil.which(t)
         if p:
             try:
                 if "gnome-terminal" in t:
-                    subprocess.Popen([p, "--", "bash", "-c", f"{cmd_str}; echo; read -p 'Pressione Enter para fechar...'"])
+                    subprocess.Popen([p, "--", "bash", "-c", f"{cmd_str}; echo; read -p 'Pressione Enter para fechar...'"], env=clean_env, start_new_session=True)
                 elif t in ("konsole", "xterm"):
-                    subprocess.Popen([p, "-e", "bash", "-c", f"{cmd_str}; echo; read -p 'Pressione Enter para fechar...'"])
+                    subprocess.Popen([p, "-e", "bash", "-c", f"{cmd_str}; echo; read -p 'Pressione Enter para fechar...'"], env=clean_env, start_new_session=True)
                 else:
-                    subprocess.Popen([p, "-e", f"bash -c '{cmd_str}; echo; read -p \"Pressione Enter para fechar...\"'"])
+                    subprocess.Popen([p, "-e", f"bash -c '{cmd_str}; echo; read -p \"Pressione Enter para fechar...\"'"], env=clean_env, start_new_session=True)
                 return True
             except Exception:
                 pass

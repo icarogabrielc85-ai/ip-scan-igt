@@ -1,7 +1,7 @@
 ; IP Scan IGT — Inno Setup Script
 #define MyAppName "IP Scan IGT"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.15.0"
+  #define MyAppVersion "2.15.1"
 #endif
 #define MyAppPublisher "IGT"
 #define MyAppURL "https://github.com/icarogabrielc85-ai/ip-scan-igt"

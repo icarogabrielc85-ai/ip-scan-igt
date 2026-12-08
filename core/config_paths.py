@@ -22,6 +22,57 @@ def get_project_root() -> str:
     return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def build_clean_subprocess_env() -> dict:
+    """
+    Returns a sanitized copy of os.environ for launching external binaries (VLC, FFplay,
+    terminals, or restarting the frozen PyInstaller binary) without inheriting _MEIPASS
+    library/Qt plugin overrides.
+    """
+    env = os.environ.copy()
+    meipass = getattr(sys, "_MEIPASS", "") or env.get("_MEIPASS2", "") or env.get("_MEIPASS", "")
+
+    def _is_meipass_entry(entry: str) -> bool:
+        if not entry:
+            return False
+        norm_entry = os.path.abspath(entry)
+        if meipass:
+            norm_mei = os.path.abspath(meipass)
+            if norm_entry == norm_mei or norm_entry.startswith(norm_mei + os.sep):
+                return True
+        return any(part.startswith("_MEI") for part in norm_entry.replace("\\", "/").split("/"))
+
+    for var, orig_var in (("LD_LIBRARY_PATH", "LD_LIBRARY_PATH_ORIG"), ("LIBPATH", "LIBPATH_ORIG")):
+        if orig_var in env:
+            orig_val = env.pop(orig_var)
+            if orig_val:
+                env[var] = orig_val
+            else:
+                env.pop(var, None)
+        elif var in env:
+            kept = [p for p in env[var].split(os.pathsep) if not _is_meipass_entry(p)]
+            if kept:
+                env[var] = os.pathsep.join(kept)
+            else:
+                env.pop(var, None)
+
+    for key in (
+        "_MEIPASS",
+        "_MEIPASS2",
+        "QT_PLUGIN_PATH",
+        "QT_QPA_PLATFORM_PLUGIN_PATH",
+        "QML2_IMPORT_PATH",
+        "PYTHONHOME",
+        "PYTHONPATH",
+    ):
+        val = env.get(key)
+        if not val:
+            continue
+        if key in ("_MEIPASS", "_MEIPASS2") or any(_is_meipass_entry(p) for p in val.split(os.pathsep)):
+            env.pop(key, None)
+
+    return env
+
+
 def get_resource_path(filename: str) -> str:
     """
     Resolve o caminho absoluto de um asset/recurso do projeto, priorizando assets/<filename>

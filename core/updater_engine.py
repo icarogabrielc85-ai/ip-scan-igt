@@ -23,7 +23,7 @@ import urllib.request
 from PyQt5.QtCore import QProcess
 from PyQt5.QtWidgets import QApplication
 
-from core.config_paths import get_project_root
+from core.config_paths import build_clean_subprocess_env, get_project_root
 from core.version import APP_VERSION
 
 
@@ -566,14 +566,58 @@ def should_restart_after_update(update_info: dict) -> bool:
 
 
 def restart_application():
-    """Reinicia o aplicativo imediatamente em um novo processo desacoplado e fecha o processo atual."""
+    """
+    Reinicia o aplicativo em um novo processo totalmente desacoplado e com ambiente limpo
+    (sem herdar LD_LIBRARY_PATH/_MEIPASS2 do processo PyInstaller prestes a encerrar).
+    """
     is_frozen = getattr(sys, "frozen", False)
-
     if is_frozen:
-        target_exec = sys.executable
-        QProcess.startDetached(target_exec, sys.argv[1:])
+        cmd = [sys.executable] + sys.argv[1:]
     else:
         main_py = os.path.abspath(sys.argv[0])
-        QProcess.startDetached(sys.executable, [main_py] + sys.argv[1:])
+        cmd = [sys.executable, main_py] + sys.argv[1:]
+
+    clean_env = build_clean_subprocess_env()
+    try:
+        if platform.system() == "Windows":
+            flags = 0
+            for attr in ("DETACHED_PROCESS", "CREATE_NEW_PROCESS_GROUP"):
+                if hasattr(subprocess, attr):
+                    flags |= getattr(subprocess, attr)
+            subprocess.Popen(
+                cmd,
+                env=clean_env,
+                creationflags=flags,
+                close_fds=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            if os.path.exists("/bin/sh"):
+                subprocess.Popen(
+                    ["/bin/sh", "-c", 'sleep 0.6; exec "$@"', "--"] + cmd,
+                    env=clean_env,
+                    start_new_session=True,
+                    close_fds=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            else:
+                subprocess.Popen(
+                    cmd,
+                    env=clean_env,
+                    start_new_session=True,
+                    close_fds=True,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+    except Exception:
+        if is_frozen:
+            QProcess.startDetached(sys.executable, sys.argv[1:])
+        else:
+            QProcess.startDetached(sys.executable, [os.path.abspath(sys.argv[0])] + sys.argv[1:])
 
     QApplication.quit()

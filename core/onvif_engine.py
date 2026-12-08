@@ -11,7 +11,7 @@ import urllib.request
 import uuid
 from typing import Dict, List, Optional, Tuple
 
-from core.config_paths import get_project_root
+from core.config_paths import build_clean_subprocess_env, get_project_root
 
 IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -362,23 +362,29 @@ def launch_video_player(
             app_id = player_path.split(":", 1)[1]
             cmd = ["flatpak", "run", app_id]
             if transport == "tcp":
-                cmd += ["--rtsp-tcp"]
+                cmd += ["--avformat-options=rtsp_transport=tcp"]
             if low_latency:
                 cmd += ["--network-caching=300"]
             if width and height and width > 0 and height > 0:
                 cmd += [f"--width={width}", f"--height={height}"]
             cmd += [rtsp_url]
+            if transport == "tcp":
+                cmd += [":rtsp-tcp"]
         else:
             cmd = [player_path]
             if transport == "tcp":
-                cmd += ["--rtsp-tcp"]
+                cmd += ["--avformat-options=rtsp_transport=tcp"]
             if low_latency:
                 cmd += ["--network-caching=300"]
             if width and height and width > 0 and height > 0:
                 cmd += [f"--width={width}", f"--height={height}"]
             cmd += [rtsp_url]
+            if transport == "tcp":
+                cmd += [":rtsp-tcp"]
 
-        popen_kwargs = {}
+        popen_kwargs = {"env": build_clean_subprocess_env()}
+        if not IS_WINDOWS:
+            popen_kwargs["start_new_session"] = True
         if IS_WINDOWS and player_type == "ffplay" and hasattr(subprocess, "CREATE_NO_WINDOW"):
             popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
         subprocess.Popen(cmd, **popen_kwargs)
@@ -414,7 +420,9 @@ def launch_multi_rtsp_wall(
 
     transport = cfg.get("transport", "tcp")
     low_latency = cfg.get("low_latency", True)
-    popen_kwargs = {}
+    popen_kwargs = {"env": build_clean_subprocess_env()}
+    if not IS_WINDOWS:
+        popen_kwargs["start_new_session"] = True
     if IS_WINDOWS and hasattr(subprocess, "CREATE_NO_WINDOW"):
         popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
 
@@ -428,14 +436,16 @@ def launch_multi_rtsp_wall(
             else:
                 cmd = [vlc_path]
             if transport == "tcp":
-                cmd += ["--rtsp-tcp"]
+                cmd += ["--avformat-options=rtsp_transport=tcp"]
             if low_latency:
                 cmd += ["--network-caching=300"]
             if mute:
                 cmd += ["--no-audio"]
             cmd += [m3u_path]
+            if transport == "tcp":
+                cmd += [":rtsp-tcp"]
             try:
-                subprocess.Popen(cmd)
+                subprocess.Popen(cmd, **popen_kwargs)
                 return len(valid), "vlc-playlist"
             except Exception:
                 return 0, ""
@@ -479,13 +489,15 @@ def launch_multi_rtsp_wall(
                 else:
                     cmd = [vlc_path]
                 if transport == "tcp":
-                    cmd += ["--rtsp-tcp"]
+                    cmd += ["--avformat-options=rtsp_transport=tcp"]
                 if low_latency:
                     cmd += ["--network-caching=300"]
                 if mute:
                     cmd += ["--no-audio"]
                 cmd += [f"--width={w}", f"--height={h}", f"--meta-title={label}", url]
-                subprocess.Popen(cmd)
+                if transport == "tcp":
+                    cmd += [":rtsp-tcp"]
+                subprocess.Popen(cmd, **popen_kwargs)
                 launched += 1
         except Exception:
             pass

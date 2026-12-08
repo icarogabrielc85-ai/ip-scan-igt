@@ -76,6 +76,32 @@ class TestUpdaterSsl(unittest.TestCase):
         self.assertIsInstance(captured_kwargs["context"], ssl.SSLContext)
         self.assertEqual(captured_kwargs["context"].verify_mode, ssl.CERT_REQUIRED)
 
+    def test_clean_env_and_restart_application(self):
+        from core.config_paths import build_clean_subprocess_env
+
+        fake_env = {
+            "PATH": "/usr/bin",
+            "LD_LIBRARY_PATH": "/tmp/_MEI12345:/usr/local/lib",
+            "LD_LIBRARY_PATH_ORIG": "/usr/lib/x86_64-linux-gnu",
+            "_MEIPASS2": "/tmp/_MEI12345",
+            "QT_PLUGIN_PATH": "/tmp/_MEI12345/PyQt5/Qt5/plugins",
+        }
+        with mock.patch.dict(os.environ, fake_env, clear=True):
+            cleaned = build_clean_subprocess_env()
+            self.assertEqual(cleaned["LD_LIBRARY_PATH"], "/usr/lib/x86_64-linux-gnu")
+            self.assertNotIn("_MEIPASS2", cleaned)
+            self.assertNotIn("QT_PLUGIN_PATH", cleaned)
+            self.assertNotIn("LD_LIBRARY_PATH_ORIG", cleaned)
+
+        with mock.patch("core.updater_engine.subprocess.Popen") as mock_popen, \
+             mock.patch("core.updater_engine.QApplication.quit") as mock_quit:
+            updater_engine.restart_application()
+            mock_popen.assert_called_once()
+            mock_quit.assert_called_once()
+            popen_kwargs = mock_popen.call_args[1]
+            self.assertIn("env", popen_kwargs)
+            self.assertNotIn("_MEIPASS2", popen_kwargs["env"])
+
 
 if __name__ == "__main__":
     unittest.main()

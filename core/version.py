@@ -9,7 +9,7 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.15.0"
+APP_VERSION = "2.15.1"
 APP_RELEASE_DATE = "08/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
@@ -94,6 +94,16 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.15.1",
+        "date": "08/12/2026",
+        "title": "Correção de Abertura RTSP no VLC (Linux), Sanitização de Ambiente PyInstaller & Reinício Automático Pós-Atualização",
+        "notes": [
+            "Correção na abertura de câmeras RTSP no VLC (`core/onvif_engine.py`, `ui/video_config_dialog.py`): substituição do argumento global `--rtsp-tcp` (incompatível com builds VLC sem módulo `live555` como Debian/Ubuntu/Tuxedo) por `--avformat-options=rtsp_transport=tcp` + opção por item `:rtsp-tcp`, garantindo clique e reprodução funcionais em RTSP na barra inferior, itens filhos e duplo-clique na tabela de propriedades (`main.py`).",
+            "Novo sanitizador de ambiente PyInstaller (`build_clean_subprocess_env()` em `core/config_paths.py`) restaurando `LD_LIBRARY_PATH_ORIG`/`LIBPATH_ORIG` e removendo variáveis `_MEIPASS`/`_MEIPASS2`/`QT_PLUGIN_PATH`/`QT_QPA_PLATFORM_PLUGIN_PATH` ao lançar players externos (VLC/FFplay), terminais ou o próprio executável.",
+            "Correção da reinicialização automática pós-atualização em binários compilados (`core/updater_engine.py`, `main.py`): `restart_application()` agora executa de forma desacoplada com ambiente limpo e atraso seguro de 0,6s (`/bin/sh -c 'sleep 0.6; exec \"$@\"'` no Linux/macOS e `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP` no Windows) e `on_update_completed()` define `self._force_quit = True` antes do fechamento.",
+        ],
+    },
     {
         "version": "v2.15.0",
         "date": "08/12/2026",
