@@ -607,11 +607,14 @@ class DhcpDetectorDialog(QDialog):
 
     def run_demo_simulation(self) -> None:
         info = self._current_iface_info()
+        local_ip = info.get("ip") or self.local_info.get("ip") or "192.168.111.46"
+        local_cidr = str(info.get("cidr") or self.local_info.get("cidr") or "24")
+        local_gw = info.get("gateway") or (self.local_info.get("gateway", "") if not info.get("ip") else "")
         res = get_demo_dhcp_scan(
             iface=info.get("name") or "eth0",
-            local_ip=info.get("ip") or "192.168.111.46",
-            local_cidr=str(info.get("cidr") or "24"),
-            local_gateway=info.get("gateway") or "192.168.111.254",
+            local_ip=local_ip,
+            local_cidr=local_cidr,
+            local_gateway=local_gw,
         )
         self.apply_scan_result(res)
 

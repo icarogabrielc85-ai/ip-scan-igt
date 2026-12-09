@@ -1182,17 +1182,74 @@ def get_demo_dhcp_scan(
     local_gateway: str = "192.168.111.254",
 ) -> DhcpScanResult:
     """Returns a realistic Rogue DHCP simulation (legitimate server + rogue home router)."""
+    eff_ip = (local_ip or "").strip() or "192.168.111.46"
+    eff_cidr = str(local_cidr or "").strip() or "24"
+    try:
+        local_net = ipaddress.ip_network(f"{eff_ip}/{eff_cidr}", strict=False)
+        if not isinstance(local_net, ipaddress.IPv4Network):
+            raise ValueError("IPv4 required")
+    except Exception:
+        eff_ip = "192.168.111.46"
+        eff_cidr = "24"
+        local_net = ipaddress.ip_network(f"{eff_ip}/{eff_cidr}", strict=False)
+
+    legit_mask = str(local_net.netmask)
+    legit_bcast = str(local_net.broadcast_address)
+    legit_subnet = str(local_net)
+
+    legit_srv_ip = ""
+    if local_gateway:
+        try:
+            gw_addr = ipaddress.ip_address(local_gateway.strip())
+            if isinstance(gw_addr, ipaddress.IPv4Address) and gw_addr in local_net:
+                legit_srv_ip = str(gw_addr)
+        except Exception:
+            legit_srv_ip = ""
+
+    if not legit_srv_ip:
+        if local_net.num_addresses <= 2:
+            legit_srv_ip = eff_ip
+        else:
+            cand = local_net.network_address + 1
+            if str(cand) == eff_ip:
+                cand = local_net.broadcast_address - 1
+            legit_srv_ip = str(cand)
+
+    if local_net.num_addresses <= 2:
+        legit_offered_ip = eff_ip
+    else:
+        offset = min(184, local_net.num_addresses - 2)
+        offered_cand = local_net.network_address + offset
+        if str(offered_cand) in (eff_ip, legit_srv_ip):
+            for host in local_net.hosts():
+                h_str = str(host)
+                if h_str not in (eff_ip, legit_srv_ip):
+                    offered_cand = host
+                    break
+        legit_offered_ip = str(offered_cand)
+
+    rogue_srv_ip = "192.168.0.1"
+    rogue_offered_ip = "192.168.0.104"
+    rogue_bcast = "192.168.0.255"
+    if any(
+        ipaddress.ip_address(addr) in local_net
+        for addr in (rogue_srv_ip, rogue_offered_ip, rogue_bcast)
+    ):
+        rogue_srv_ip = "192.168.88.1"
+        rogue_offered_ip = "192.168.88.104"
+        rogue_bcast = "192.168.88.255"
+
     legit = DhcpServerOffer(
-        server_ip=local_gateway or "192.168.111.254",
-        src_ip=local_gateway or "192.168.111.254",
+        server_ip=legit_srv_ip,
+        src_ip=legit_srv_ip,
         src_mac="DC:9F:DB:12:4A:01",
         vendor="Ubiquiti Inc.",
-        offered_ip="192.168.111.184",
-        subnet_mask="255.255.255.0",
-        routers=[local_gateway or "192.168.111.254"],
-        dns_servers=["192.168.111.252", "1.1.1.1"],
+        offered_ip=legit_offered_ip,
+        subnet_mask=legit_mask,
+        routers=[legit_srv_ip],
+        dns_servers=[legit_srv_ip, "1.1.1.1"],
         domain_name="home.arpa",
-        broadcast_addr="192.168.111.255",
+        broadcast_addr=legit_bcast,
         lease_time_sec=7200,
         renewal_t1_sec=3600,
         rebinding_t2_sec=6300,
@@ -1201,16 +1258,16 @@ def get_demo_dhcp_scan(
         capture_method="Simulação L2",
     )
     rogue = DhcpServerOffer(
-        server_ip="192.168.0.1",
-        src_ip="192.168.0.1",
+        server_ip=rogue_srv_ip,
+        src_ip=rogue_srv_ip,
         src_mac="C0:25:E9:44:12:8A",
         vendor="TP-Link Technologies",
-        offered_ip="192.168.0.104",
+        offered_ip=rogue_offered_ip,
         subnet_mask="255.255.255.0",
-        routers=["192.168.0.1"],
-        dns_servers=["192.168.0.1", "8.8.8.8"],
+        routers=[rogue_srv_ip],
+        dns_servers=[rogue_srv_ip, "8.8.8.8"],
         domain_name="lan",
-        broadcast_addr="192.168.0.255",
+        broadcast_addr=rogue_bcast,
         lease_time_sec=7200,
         renewal_t1_sec=3600,
         rebinding_t2_sec=6300,
@@ -1221,23 +1278,23 @@ def get_demo_dhcp_scan(
     offers = [legit, rogue]
     temp_store = DhcpDetectorStore(storage_path=os.devnull)
     temp_store.authorized_servers = [
-        {"ip": legit.server_ip, "mac": legit.src_mac, "label": "Gateway Principal", "subnet": "192.168.111.0/24"}
+        {"ip": legit.server_ip, "mac": legit.src_mac, "label": "Gateway Principal", "subnet": legit_subnet}
     ]
     verdict, summary = classify_dhcp_servers(
         offers,
         store=temp_store,
-        local_ip=local_ip or "192.168.111.46",
-        local_cidr=local_cidr or "24",
-        local_gateway=local_gateway or "192.168.111.254",
+        local_ip=eff_ip,
+        local_cidr=eff_cidr,
+        local_gateway=legit_srv_ip,
         local_lease={"server_ip": legit.server_ip},
     )
     prio = {"ROGUE": 0, "SUSPICIOUS": 1, "UNVERIFIED": 2, "AUTHORIZED": 3}
     offers.sort(key=lambda o: (prio.get(o.status, 4), o.server_ip))
     return DhcpScanResult(
         interface=iface,
-        local_ip=local_ip,
-        local_cidr=local_cidr,
-        local_gateway=local_gateway,
+        local_ip=eff_ip,
+        local_cidr=eff_cidr,
+        local_gateway=legit_srv_ip,
         local_lease={"dhcp_enabled": True, "server_ip": legit.server_ip, "source": "Simulação"},
         servers=offers,
         capture_method="Simulação (Modo Demonstração)",

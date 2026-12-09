@@ -29,6 +29,7 @@ from core.dhcp_detector_engine import (
     build_l2_dhcp_discover_frame,
     classify_dhcp_servers,
     format_lease_time,
+    get_demo_dhcp_scan,
     ip_checksum,
     parse_dhcp_packet,
     parse_l2_dhcp_frame,
@@ -291,6 +292,21 @@ class TestDhcpDetector(unittest.TestCase):
                 finally:
                     dlg.close()
                     dlg.deleteLater()
+
+    def test_demo_simulation_adapts_to_any_subnet(self):
+        scenarios = [
+            ("eth0", "10.1.0.21", "16", ""),
+            ("eth0", "192.168.0.50", "24", "192.168.0.1"),
+            ("eth0", "192.168.111.46", "24", "192.168.111.254"),
+            ("eth0", "172.16.5.10", "24", "172.16.5.1"),
+        ]
+        for iface, ip, cidr, gw in scenarios:
+            res = get_demo_dhcp_scan(iface=iface, local_ip=ip, local_cidr=cidr, local_gateway=gw)
+            self.assertEqual(res.verdict, "ROGUE_DETECTED", f"Falhou em {ip}/{cidr}")
+            self.assertEqual(len(res.servers), 2)
+            self.assertEqual(res.servers[0].status, "ROGUE")
+            self.assertEqual(res.servers[1].status, "AUTHORIZED")
+            self.assertEqual(sum(1 for s in res.servers if s.status in ("ROGUE", "SUSPICIOUS")), 1)
 
 
 if __name__ == "__main__":

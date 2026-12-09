@@ -9,8 +9,8 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.16.0"
-APP_RELEASE_DATE = "08/12/2026"
+APP_VERSION = "2.16.1"
+APP_RELEASE_DATE = "09/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -94,6 +94,15 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.16.1",
+        "date": "09/12/2026",
+        "title": "Adaptação Dinâmica da Simulação do Detector de DHCP Intruso para Qualquer Sub-rede e CI",
+        "notes": [
+            "Correção em `core/dhcp_detector_engine.py` (`get_demo_dhcp_scan`) e `ui/dhcp_detector_dialog.py` (`run_demo_simulation`): a simulação do servidor legítimo agora deriva dinamicamente máscara, broadcast, gateway e IP oferecido a partir da sub-rede ativa da interface (incluindo redes `10.x.x.x/16` de runners CI e `192.168.0.0/24`), evitando conflito com o roteador intruso simulado.",
+            "Adicionada cobertura de regressão multi-sub-rede em `tests/test_dhcp_detector.py` garantindo veredito `ROGUE_DETECTED` consistente (1 intruso e 1 autorizado) em qualquer ambiente.",
+        ],
+    },
     {
         "version": "v2.16.0",
         "date": "08/12/2026",
