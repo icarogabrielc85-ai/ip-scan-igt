@@ -106,6 +106,48 @@ QFrame#panelHeader {
     padding: 5px 10px;
 }
 
+QPushButton#panelCtrlBtn {
+    background-color: transparent;
+    color: #94a3b8;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton#panelCtrlBtn:hover {
+    background-color: rgba(148, 163, 184, 0.16);
+    color: #f8fafc;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+}
+
+QPushButton#panelCtrlBtn:pressed {
+    background-color: rgba(56, 189, 248, 0.22);
+    color: #38bdf8;
+}
+
+QPushButton#panelCloseBtn {
+    background-color: transparent;
+    color: #94a3b8;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#panelCloseBtn:hover {
+    background-color: rgba(239, 68, 68, 0.18);
+    color: #fca5a5;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+}
+
+QPushButton#panelCloseBtn:pressed {
+    background-color: rgba(239, 68, 68, 0.30);
+    color: #ffffff;
+}
+
 QGroupBox {
     background-color: #111827;
     border: 1px solid #1f2937;
@@ -718,6 +760,48 @@ QFrame#panelHeader {
     border-top-left-radius: 6px;
     border-top-right-radius: 6px;
     padding: 4px 10px;
+}
+
+QPushButton#panelCtrlBtn {
+    background-color: transparent;
+    color: #475569;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0px;
+    font-size: 13px;
+    font-weight: 600;
+}
+
+QPushButton#panelCtrlBtn:hover {
+    background-color: rgba(30, 41, 59, 0.10);
+    color: #0f172a;
+    border: 1px solid rgba(30, 41, 59, 0.18);
+}
+
+QPushButton#panelCtrlBtn:pressed {
+    background-color: rgba(2, 132, 199, 0.16);
+    color: #0369a1;
+}
+
+QPushButton#panelCloseBtn {
+    background-color: transparent;
+    color: #475569;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 0px 8px;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+QPushButton#panelCloseBtn:hover {
+    background-color: rgba(220, 38, 38, 0.14);
+    color: #b91c1c;
+    border: 1px solid rgba(220, 38, 38, 0.28);
+}
+
+QPushButton#panelCloseBtn:pressed {
+    background-color: rgba(220, 38, 38, 0.25);
+    color: #991b1b;
 }
 
 QGroupBox {
@@ -1347,10 +1431,12 @@ class LivePingOscilloscope(QWidget):
         self.update()
 
     def paintEvent(self, event):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.Antialiasing, True)
         w = self.width()
         h = self.height()
+        if w < 4 or h < 4:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing, True)
 
         # Background
         bg_col = QColor(14, 20, 31) if self.is_dark else QColor(228, 228, 228)

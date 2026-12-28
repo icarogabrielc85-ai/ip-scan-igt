@@ -25,6 +25,176 @@ from typing import Dict, List, Optional
 from PyQt5.QtCore import QThread, pyqtSignal
 
 
+# Catálogo de referência de placas de rede, chipsets PHY e drivers Linux para TDR Real (ethtool --cable-test)
+TDR_COMPATIBLE_NICS: List[Dict[str, str]] = [
+    {
+        "vendor": "Marvell Alaska (PHY Gigabit / 10G)",
+        "models": "88E1510, 88E1512, 88E1518, 88E1540, 88E1111, 88E1318, 88E3082, 88X3310",
+        "bus_type": "PCIe / Embarcada / USB-Custom",
+        "driver": "marvell / marvell10g",
+        "status": "compatible",
+        "support_label": "🟢 Compatível (TDR Completo)",
+        "notes": "Referência no Linux (VCT/TDR): relata estado dos 4 pares (OK/Aberto/Curto) e distância da falha em metros.",
+    },
+    {
+        "vendor": "Qualcomm Atheros (Copper CDT)",
+        "models": "AR8031, AR8033, AR8035, QCA8081 (2.5G)",
+        "bus_type": "PCIe / Embarcada / Roteador Linux",
+        "driver": "at803x / qca808x",
+        "status": "compatible",
+        "support_label": "🟢 Compatível (TDR Completo)",
+        "notes": "Suporte nativo a CDT (Copper Diagnostics Test) no kernel Linux com detecção de aberto/curto e metragem.",
+    },
+    {
+        "vendor": "Microchip / Adaptador USB TDR",
+        "models": "LAN7801 + Marvell 88E1512 (ex.: Network Goblin ND-2), LAN8814, KSZ886x",
+        "bus_type": "USB Gigabit / Embarcada",
+        "driver": "lan78xx + marvell / micrel",
+        "status": "compatible",
+        "support_label": "🟢 Compatível (TDR Completo)",
+        "notes": "Adaptadores USB com PHY Marvell/Microchip exposto via phylib permitem TDR real em notebooks via USB.",
+    },
+    {
+        "vendor": "Microsemi / Vitesse (VeriPHY)",
+        "models": "VSC8531, VSC8541, VSC8574, VSC8584",
+        "bus_type": "Embarcada / Industrial / Switch",
+        "driver": "mscc",
+        "status": "compatible",
+        "support_label": "🟢 Compatível (TDR)",
+        "notes": "Implementa VeriPHY via ethtool_netlink em equipamentos industriais e placas com PHY Vitesse.",
+    },
+    {
+        "vendor": "Broadcom (CableChecker / bcm-phy-lib)",
+        "models": "BCM54140 (suportado); BCM54210E / BCM54213PE (RPi 4/5) / NetXtreme BCM57xx",
+        "bus_type": "PCIe / Embarcada (SBC)",
+        "driver": "bcm54140 / broadcom / tg3",
+        "status": "partial",
+        "support_label": "🟡 Parcial (Depende do modelo)",
+        "notes": "BCM54140 possui suporte mainline; modelos comuns (BCM54213PE, NetXtreme tg3) costumam retornar não suportado.",
+    },
+    {
+        "vendor": "Texas Instruments (Industrial / T1)",
+        "models": "DP83TG720 / DP83TD510E (suportados); DP83867 (não suportado)",
+        "bus_type": "Industrial / Automotiva",
+        "driver": "dp83tg720 / dp83td510 / dp83867",
+        "status": "partial",
+        "support_label": "🟡 Parcial (Apenas linha T1)",
+        "notes": "Linha Single-Pair Ethernet (T1) implementa TDR no kernel; o DP83867 Gigabit padrão não expõe cable_test.",
+    },
+    {
+        "vendor": "Realtek (PCIe / Onboard / USB)",
+        "models": "RTL8111, RTL8168, RTL8169, RTL8125 (2.5G), RTL8153 / RTL8156 (USB)",
+        "bus_type": "PCIe / Onboard / USB",
+        "driver": "r8169 / r8125 / r8152",
+        "status": "unsupported",
+        "support_label": "🔴 Não Suportado",
+        "notes": "Drivers Linux da Realtek não implementam ethtool --cable-test. Use o teste de 4 pares/CRC ou TDR via Switch.",
+    },
+    {
+        "vendor": "Intel (PCIe / Onboard / Servidor)",
+        "models": "I219-V/LM, I210, I211, I225-V, I226-V, 82574L, X540/X550",
+        "bus_type": "PCIe / Onboard / Servidor",
+        "driver": "e1000e / igb / igc / ixgbe",
+        "status": "unsupported",
+        "support_label": "🔴 Não Suportado",
+        "notes": "Controladores Intel não expõem TDR via ethtool_netlink no Linux. Utilize o teste TDR pelo Switch gerenciável.",
+    },
+    {
+        "vendor": "ASIX / Adaptadores USB Genéricos",
+        "models": "AX88179, AX88179A, AX88772, dongles USB-C genéricos",
+        "bus_type": "USB 3.0 / USB-C",
+        "driver": "ax88179_178a / asix / cdc_ncm",
+        "status": "unsupported",
+        "support_label": "🔴 Não Suportado",
+        "notes": "Adaptadores USB comuns não expõem reflectometria TDR de hardware ao sistema operacional.",
+    },
+]
+
+
+def assess_nic_tdr_compatibility(
+    nic_model: str = "",
+    nic_driver: str = "",
+    is_linux: Optional[bool] = None,
+) -> Dict[str, str]:
+    """
+    Avalia a compatibilidade esperada de TDR por hardware (ethtool --cable-test)
+    para o chipset/driver da placa de rede atualmente selecionada.
+    """
+    if is_linux is None:
+        is_linux = platform.system() == "Linux"
+
+    if not is_linux:
+        return {
+            "status": "unsupported",
+            "badge": "🔴 Indisponível no Windows",
+            "summary": (
+                "Drivers Ethernet no Windows não expõem API padronizada de TDR em espaço de usuário. "
+                "Para medir metragem real de cabos, utilize o TDR pelo Switch gerenciável ou rode em Linux com placa compatível."
+            ),
+        }
+
+    drv = (nic_driver or "").strip().lower()
+    mdl = (nic_model or "").strip().lower()
+    combined = f"{drv} {mdl}"
+
+    compatible_tokens = (
+        "marvell", "mv88e", "88e151", "88e154", "88e111", "88e131", "88e308", "88x331",
+        "at803x", "qca808", "ar8031", "ar8033", "ar8035",
+        "mscc", "vsc853", "vsc854", "vsc857", "vsc858",
+        "bcm54140", "lan8814", "ksz886", "dp83tg720", "dp83td510",
+    )
+    partial_tokens = (
+        "broadcom", "tg3", "bnx2", "bnxt", "bcm54", "bcm57",
+        "micrel", "lan78xx", "lan780", "sky2", "skge", "microchip",
+    )
+    unsupported_tokens = (
+        "r8169", "r8168", "r8125", "r8152", "rtl8111", "rtl8168", "rtl8169", "rtl8125", "rtl8153", "rtl8156", "realtek",
+        "e1000", "igb", "igc", "ixgbe", "i40e", "ice", "i219", "i210", "i211", "i225", "i226", "intel",
+        "ax88179", "ax88772", "asix", "cdc_ncm", "cdc_ether", "rndis",
+        "virtio", "veth", "bridge", "vmxnet", "iwlwifi", "rtw", "mt79", "ath9k", "ath10k", "ath11k",
+    )
+
+    if any(tok in combined for tok in compatible_tokens):
+        return {
+            "status": "compatible",
+            "badge": "🟢 Placa Compatível com TDR Real",
+            "summary": (
+                f"O hardware/driver detectado ({nic_model} • driver '{nic_driver}') pertence a uma família com suporte "
+                "a TDR via ethtool_netlink no Linux. Clique em '⚡ TDR Real (PHY)' para medir o cabo."
+            ),
+        }
+
+    if any(tok in combined for tok in partial_tokens):
+        return {
+            "status": "partial",
+            "badge": "🟡 Suporte Parcial / Depende do PHY",
+            "summary": (
+                f"A família detectada ({nic_model} • driver '{nic_driver}') tem suporte parcial no kernel Linux. "
+                "Clique em '⚡ TDR Real (PHY)' para validar se este modelo específico responde à reflectometria."
+            ),
+        }
+
+    if any(tok in combined for tok in unsupported_tokens):
+        return {
+            "status": "unsupported",
+            "badge": "🔴 Placa Atual Sem Suporte a TDR Real",
+            "summary": (
+                f"A placa atual ({nic_model} • driver '{nic_driver}') não expõe TDR via ethtool --cable-test no Linux. "
+                "A inspeção de 4 pares, velocidade Gigabit e erros CRC funciona normalmente; para metragem TDR, "
+                "use uma das placas compatíveis abaixo ou execute TDR pelo Switch gerenciável."
+            ),
+        }
+
+    return {
+        "status": "unknown",
+        "badge": "⚪ Compatibilidade Não Catalogada",
+        "summary": (
+            f"Driver '{nic_driver or 'N/D'}' ({nic_model or 'NIC'}) não consta na lista rápida. "
+            "Clique em '⚡ TDR Real (PHY)' para testar diretamente se o PHY responde ao comando ethtool_netlink."
+        ),
+    }
+
+
 @dataclass
 class CableDiagResult:
     """Resultado completo da medição e diagnóstico do cabo de rede da placa selecionada."""

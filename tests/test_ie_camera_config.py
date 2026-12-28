@@ -13,7 +13,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from PyQt5.QtWidgets import QApplication
+from unittest.mock import patch
+
+from PyQt5.QtWidgets import QApplication, QDialog
 
 import main
 from core.ie_camera_config_engine import (
@@ -24,7 +26,7 @@ from core.ie_camera_config_engine import (
     normalize_camera_url,
     save_camera_site_list,
 )
-from ui.ie_camera_config_dialog import IeCameraConfigDialog
+from ui.ie_camera_config_dialog import IeCameraConfigDialog, IeCameraConfirmDialog
 
 
 class TestIeCameraConfig(unittest.TestCase):
@@ -102,13 +104,39 @@ class TestIeCameraConfig(unittest.TestCase):
                 dlg.deleteLater()
                 QApplication.processEvents()
 
-    def test_mainwindow_integration(self):
+    def test_confirm_dialog_and_mainwindow_integration(self):
+        for dark in (True, False):
+            cdlg = IeCameraConfirmDialog(is_dark=dark)
+            try:
+                self.assertEqual(cdlg.btn_ok.text(), "OK")
+                self.assertEqual(cdlg.btn_cancel.text(), "Cancelar")
+                self.assertIn("ActiveX", cdlg.lbl_explanation.text())
+                self.assertIn("Modo IE", cdlg.lbl_explanation.text())
+                self.assertIn("Backup", cdlg.lbl_explanation.text())
+            finally:
+                cdlg.close()
+                cdlg.deleteLater()
+                QApplication.processEvents()
+
         win = main.MainWindow()
         try:
             self.assertTrue(hasattr(win, "btn_ie_mode"))
             self.assertTrue(hasattr(win, "act_ie_config"))
             self.assertTrue(hasattr(win, "open_ie_camera_config_dialog"))
+
+            # Cancelar na janela explicativa NÃO deve abrir IeCameraConfigDialog
+            with patch("ui.ie_camera_config_dialog.IeCameraConfirmDialog.exec_", return_value=QDialog.Rejected), \
+                 patch("ui.ie_camera_config_dialog.IeCameraConfigDialog.exec_") as mock_cfg_exec:
+                win.open_ie_camera_config_dialog()
+                mock_cfg_exec.assert_not_called()
+
+            # OK na janela explicativa DEVE abrir IeCameraConfigDialog
+            with patch("ui.ie_camera_config_dialog.IeCameraConfirmDialog.exec_", return_value=QDialog.Accepted), \
+                 patch("ui.ie_camera_config_dialog.IeCameraConfigDialog.exec_", return_value=QDialog.Accepted) as mock_cfg_exec:
+                win.open_ie_camera_config_dialog()
+                mock_cfg_exec.assert_called_once()
         finally:
+            win._force_quit = True
             win.close()
             win.deleteLater()
             QApplication.processEvents()

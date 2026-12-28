@@ -1,12 +1,12 @@
 # BLUEPRINT — IP SCAN IGT
-**Versão:** 2.16.1 (Edição Multiplataforma: Linux & Windows)  
+**Versão:** 2.17.0 (Edição Multiplataforma: Linux & Windows)  
 **Projeto:** IP Scan IGT  
 **Repositório GitHub:** [https://github.com/icarogabrielc85-ai/ip-scan-igt](https://github.com/icarogabrielc85-ai/ip-scan-igt)  
 **Diretório Padrão (Linux):** `~/linux-ipscan` (ou `~/.local/share/ip-scan-igt`)  
 **Executável do Sistema (Linux):** `~/.local/bin/ip-scan-igt` (ou `/usr/bin/ipscan-igt` via `.deb`)  
-**Pacote Debian (.deb):** `dist/ipscan-igt_2.16.1_amd64.deb`  
+**Pacote Debian (.deb):** `dist/ipscan-igt_2.17.0_amd64.deb`  
 **Atalho do Menu do Sistema:** `~/.local/share/applications/ipscan-igt.desktop`  
-**Data da Última Atualização:** 09/12/2026  
+**Data da Última Atualização:** 27/12/2026  
 
 ---
 
@@ -59,10 +59,10 @@ Inspirado na usabilidade ágil e visual clássico do consagrado *Advanced IP Sca
 ```mermaid
 flowchart TD
     subgraph UI_Layer["Camada de Apresentação (PyQt5 Modern 2-Tier Ribbon & NOC Suite)"]
-        MW["MainWindow (IP Scan IGT v2.16.1)"]
+        MW["MainWindow (IP Scan IGT v2.17.0)"]
         TB1["Tier 1 Header: Brand, Scan ▶, Placa (ComboBox) & Menu 🖧 ▾, Faixa IP, Máscara, Busca, Atualizar 🔄"]
         TB2["Tier 2 Ribbon: Expandir/Recolher, ONVIF, Nmap, Internet Test, Watchdog 🛡️, Relatório ▾, Tema, Idioma, KPIs (Online, Ping, Serviços, CVEs ⚠️)"]
-        TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede]"]
+        TABS["Abas Principais: [Resultados] • [Favoritos] • [🗺️ Topologia da Rede] • [🖧 Placa de Rede]"]
         TREE["QTreeWidget com DeviceTreeWidgetItem (Ordenação Numérica IP / Ping, Badges CVE & SNMP)"]
         TOPO["topology_widget.py (Grafo Interativo QGraphicsView: Gateway ➔ Infra ➔ Endpoints)"]
         BP["Painel Inferior: Osciloscópio Live Ping & Ações Categorizadas (Web, RDP, SSH, WoL, RTSP)"]
@@ -463,4 +463,11 @@ flowchart TD
 - **Interface (`ui/dhcp_detector_dialog.py`):** Acessível em `🛡️ Segurança ▾` e `Ctrl+Shift+D`, exibindo banner de veredito, 4 KPIs, tabela detalhada com opções RFC 2132 decodificadas, gerenciador de Whitelist, histórico de auditorias, modo Simulação de Intruso e exportação `.txt`/`.json`/`.csv`.
 
 ---
-*Blueprint oficial v2.16.1 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*
+### 4.28. Dossiê da Placa de Rede, Sonda ARP L2 Ativa, Catálogo TDR & Refinamentos UI (v2.17.0)
+- **Dossiê Completo de Hardware da Placa de Rede (`core/nic_hardware_engine.py`, `ui/nic_hardware_dialog.py`):** Nova aba `🖧 Placa de Rede` na tela principal e janela dedicada (`Ctrl+Shift+I` / menu `Ferramentas` / `NetworkInterfaceDialog`) com inspeção profunda sem root de fabricante, chipset, subsistema OEM, formato físico e slot (PCIe/M.2/USB/Virtual), geração e largura de banda do barramento, detecção de gargalos (ex.: NIC Gigabit em porta USB 2.0), IRQ/IOMMU/BARs, driver, firmware, modos suportados/parceiro, Jumbo Frames, offloads, Ring Buffers, WoL, EEE, PTP, Wi-Fi e telemetria RX/TX ao vivo.
+- **Sonda ARP L2 Ativa (`native/l2_sniffer.c --arp-scan`, `core/scanner_engine.py`):** Varredura ARP Who-Has ativa no fio antes do scan multithread, eliminando falsos positivos de equipamentos desligados em cache ARP do SO e corrigindo o retorno falso positivo do `ping.exe` no Windows (`Host de destino inacessível` com exit code 0).
+- **Catálogo de Compatibilidade TDR Real (`core/cable_diagnostic_engine.py`, `ui/cable_diagnostic_dialog.py`):** Avaliação automática da placa selecionada quanto ao suporte a `ethtool --cable-test` (PHY TDR) e tabela de referência de chipsets compatíveis, parciais e não suportados.
+- **Benchmark DNS com DNS Local, Confirmação do Modo IE, Controles do Painel Inferior & Submenu Download (`ui/internet_test_dialog.py`, `ui/ie_camera_config_dialog.py`, `main.py`, `ui/ui_theme.py`):** Inclusão automática e destaque visual dos DNS configurados na máquina no benchmark, janela explicativa com confirmação (`OK`/`Cancelar`) ao clicar no botão `🌐 IE` detalhando as etapas de alteração do navegador, botões sutis de Minimizar/Maximizar sincronizados ao `QSplitter` no Monitor de Ping e submenu `📥 Download` no menu Ajuda.
+
+---
+*Blueprint oficial v2.17.0 aprovado e sincronizado com o repositório do projeto IP Scan IGT.*

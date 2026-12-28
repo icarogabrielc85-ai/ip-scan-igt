@@ -448,8 +448,8 @@ class TestAuditRegressions(unittest.TestCase):
         with open(c_path, "r", encoding="utf-8") as f:
             src = f.read()
 
-        self.assertIn("0x88CC", src)
         for token in (
+            "0x88CC",
             "0xaa",
             "0x03",
             "0x0c",
@@ -457,6 +457,8 @@ class TestAuditRegressions(unittest.TestCase):
             "CLOCK_MONOTONIC",
             "sigaction",
             "--cable-test",
+            "--arp-scan",
+            "ARP_SCAN_DONE",
             "ETHTOOL_MSG_CABLE_TEST_ACT",
         ):
             self.assertIn(token, src)
@@ -610,6 +612,101 @@ class TestAuditRegressions(unittest.TestCase):
         finally:
             dlg.close()
             _APP.processEvents()
+
+    def test_scan_ignores_stale_arp_cache_and_windows_unreachable_ping(self):
+        from core.scanner_engine import (
+            parse_active_arp_scan_output,
+            probe_ping,
+            read_arp_states,
+            scan_single_ip,
+        )
+
+        local_info = {"ip": "192.168.10.10", "mac": "AA:BB:CC:DD:EE:01", "hostname": "pc-local"}
+        stale_arp = {"192.168.10.50": "11:22:33:44:55:66"}
+
+        # 1. Equipamento desligado presente no cache ARP do SO NÃO deve aparecer online (sem live_arp_map)
+        with patch("core.scanner_engine.probe_ping", return_value=(False, -1.0, -1, "")), \
+             patch("core.scanner_engine._lookup_fresh_reachable_mac", return_value=""):
+            dead_no_live = scan_single_ip("192.168.10.50", stale_arp, local_info, live_arp_map=None)
+        self.assertIsNone(dead_no_live)
+
+        # 2. Equipamento desligado presente no cache ARP do SO NÃO deve aparecer online (com live_arp_map vazio)
+        with patch("core.scanner_engine.probe_ping", return_value=(False, -1.0, -1, "")):
+            dead_with_live = scan_single_ip("192.168.10.50", stale_arp, local_info, live_arp_map={})
+        self.assertIsNone(dead_with_live)
+
+        # 3. Host ligado com firewall bloqueando ICMP/TCP que respondeu à sonda ARP L2 ativa DEVE aparecer online
+        live_map = {"192.168.10.55": ("DE:AD:BE:EF:00:55", 0.42)}
+        with patch("core.scanner_engine.probe_ping", return_value=(False, -1.0, -1, "")), \
+             patch("core.scanner_engine.scan_host_ports", return_value=[]), \
+             patch("core.scanner_engine.probe_snmp", return_value=SimpleNamespace(enabled=False)), \
+             patch("core.scanner_engine.probe_upnp_unicast", return_value=None), \
+             patch("core.scanner_engine.resolve_netbios", return_value=("", "", "")), \
+             patch("core.scanner_engine.resolve_mdns_or_llmnr", return_value=""), \
+             patch("core.scanner_engine.socket.gethostbyaddr", side_effect=OSError()), \
+             patch("core.scanner_engine.OUI_DB.lookup", return_value="VendorTest"), \
+             patch("core.scanner_engine.OUI_DB.lookup_online", return_value=""):
+            live_rec = scan_single_ip("192.168.10.55", {}, local_info, live_arp_map=live_map)
+        self.assertIsNotNone(live_rec)
+        self.assertTrue(live_rec.alive)
+        self.assertEqual(live_rec.ping_method, "ARP-L2")
+        self.assertEqual(live_rec.mac, "DE:AD:BE:EF:00:55")
+        self.assertAlmostEqual(live_rec.rtt_ms, 0.42, places=2)
+
+        # 4. Parser da saída --arp-scan exige ARP_SCAN_DONE
+        self.assertIsNone(parse_active_arp_scan_output("ARP_ALIVE:192.168.10.55:DE:AD:BE:EF:00:55:0.42\n"))
+        parsed = parse_active_arp_scan_output(
+            "ARP_ALIVE:192.168.10.55:de:ad:be:ef:00:55:0.42\n"
+            "ARP_SCAN_DONE\n"
+        )
+        self.assertEqual(parsed, {"192.168.10.55": ("DE:AD:BE:EF:00:55", 0.42)})
+
+        # 5. Windows ping.exe com exit code 0 + "Host de destino inacessível" NÃO deve marcar vivo
+        fake_win_unreachable = SimpleNamespace(
+            returncode=0,
+            stdout="Resposta de 192.168.10.10: Host de destino inacessível.\n",
+            stderr="",
+        )
+        with patch("core.scanner_engine.subprocess.run", return_value=fake_win_unreachable), \
+             patch("core.scanner_engine.socket.create_connection", side_effect=OSError("timeout")):
+            alive_win, rtt_win, _, _ = probe_ping("192.168.10.99", timeout_ms=200, fallback_ports=[80])
+        self.assertFalse(alive_win)
+        self.assertEqual(rtt_win, -1.0)
+
+        # 6. read_arp_states ignora FAILED/INCOMPLETE do ip neigh e Flags 0x0 do /proc/net/arp
+        fake_neigh = (
+            "192.168.10.1 dev eth0 lladdr aa:bb:cc:dd:ee:11 REACHABLE\n"
+            "192.168.10.2 dev eth0 lladdr aa:bb:cc:dd:ee:22 FAILED\n"
+            "192.168.10.3 dev eth0 INCOMPLETE\n"
+        )
+        fake_proc_arp = (
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "192.168.10.2     0x1         0x2         aa:bb:cc:dd:ee:22     *        eth0\n"
+            "192.168.10.4     0x1         0x0         aa:bb:cc:dd:ee:44     *        eth0\n"
+            "192.168.10.5     0x1         0x2         aa:bb:cc:dd:ee:55     *        eth0\n"
+        )
+        with patch("core.scanner_engine.IS_WINDOWS", False), \
+             patch("core.scanner_engine.subprocess.check_output", return_value=fake_neigh), \
+             patch("builtins.open", return_value=io.StringIO(fake_proc_arp)):
+            states = read_arp_states(force_refresh=True)
+        self.assertIn("192.168.10.1", states)
+        self.assertEqual(states["192.168.10.1"], ("AA:BB:CC:DD:EE:11", "REACHABLE"))
+        self.assertNotIn("192.168.10.2", states)
+        self.assertNotIn("192.168.10.3", states)
+        self.assertNotIn("192.168.10.4", states)
+        self.assertIn("192.168.10.5", states)
+
+        # 7. lookup_mac_for_ip encontra MAC recém-resolvido mesmo com cache global quente (<0.6s)
+        from core.scanner_engine import lookup_mac_for_ip
+        fresh_proc = (
+            "IP address       HW type     Flags       HW address            Mask     Device\n"
+            "192.168.111.149  0x1         0x2         5a:63:56:cc:c6:1a     *        enp8s0\n"
+        )
+        with patch("core.scanner_engine.IS_WINDOWS", False), \
+             patch("core.scanner_engine.read_arp_table", return_value={"192.168.111.1": "44:6D:7F:64:FE:1E"}), \
+             patch("builtins.open", return_value=io.StringIO(fresh_proc)):
+            found_mac = lookup_mac_for_ip("192.168.111.149")
+        self.assertEqual(found_mac, "5A:63:56:CC:C6:1A")
 
 
 if __name__ == "__main__":

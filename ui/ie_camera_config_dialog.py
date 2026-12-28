@@ -225,6 +225,162 @@ def _build_dialog_stylesheet(p: dict) -> str:
     """
 
 
+class IeCameraConfirmDialog(QDialog):
+    """Janela explicativa exibida ao clicar no botão 🌐 IE perguntando OK ou Cancelar."""
+
+    def __init__(self, parent=None, is_dark: bool = True):
+        super().__init__(parent)
+        self.is_dark = is_dark
+        self._palette = _get_ie_palette(is_dark)
+        self.setWindowTitle("🌐 Configurador IE / Edge — Confirmação do Processo")
+        self.setModal(True)
+        self.setMinimumWidth(560)
+        self.resize(600, 440)
+        self._build_ui()
+        self._apply_theme()
+
+    def _build_ui(self) -> None:
+        p = self._palette
+        root = QVBoxLayout(self)
+        root.setContentsMargins(16, 16, 16, 14)
+        root.setSpacing(12)
+
+        # Cabeçalho explicativo
+        hdr_card = QFrame()
+        hdr_card.setObjectName("confirmHero")
+        hdr_lay = QHBoxLayout(hdr_card)
+        hdr_lay.setContentsMargins(14, 12, 14, 12)
+        hdr_lay.setSpacing(12)
+
+        lbl_icon = QLabel("🌐")
+        lbl_icon.setStyleSheet("font-size: 30px; background: transparent; border: none;")
+        hdr_lay.addWidget(lbl_icon, 0, Qt.AlignTop)
+
+        hdr_text = QVBoxLayout()
+        hdr_text.setSpacing(4)
+        lbl_title = QLabel("Configuração do Navegador (IE / Edge Modo IE) para Câmeras")
+        lbl_title.setWordWrap(True)
+        lbl_title.setStyleSheet(
+            f"font-size: 14px; font-weight: 800; color: {p['text_main']}; background: transparent; border: none;"
+        )
+        hdr_text.addWidget(lbl_title)
+
+        lbl_sub = QLabel(
+            "Antes de prosseguir, confira exatamente o que este processo realiza no navegador "
+            "para habilitar a visualização de câmeras IP, DVRs e NVRs:"
+        )
+        lbl_sub.setWordWrap(True)
+        lbl_sub.setStyleSheet(
+            f"font-size: 11.5px; color: {p['text_sub']}; background: transparent; border: none;"
+        )
+        hdr_text.addWidget(lbl_sub)
+        hdr_lay.addLayout(hdr_text, 1)
+        root.addWidget(hdr_card)
+
+        # Lista detalhada das ações do processo
+        body_card = QFrame()
+        body_card.setObjectName("confirmBody")
+        body_lay = QVBoxLayout(body_card)
+        body_lay.setContentsMargins(14, 12, 14, 12)
+        body_lay.setSpacing(7)
+
+        steps_html = (
+            "<div style='line-height: 1.45;'>"
+            "<b>1. Backup automático do Registro:</b> cria cópia de segurança (<code>.reg</code>) antes de aplicar qualquer alteração.<br>"
+            "<b>2. Motor Internet Explorer (MSHTML):</b> verifica e ativa/instala o recurso do IE no Windows 10/11 via DISM, se necessário.<br>"
+            "<b>3. Modo IE no Microsoft Edge + Lista XML:</b> ativa o Modo IE no Edge e configura a lista de sites/IPs de câmeras para abrir em compatibilidade IE.<br>"
+            "<b>4. ActiveX e Sites Confiáveis (LAN):</b> libera plugins ActiveX de vídeo CFTV e inclui as redes locais (<code>192.168.*.*</code>, <code>10.*.*.*</code>, <code>172.16-31.*.*</code>) nos Sites Confiáveis.<br>"
+            "<b>5. TLS legado (1.0 / 1.1 / 1.2):</b> habilita compatibilidade de criptografia exigida por câmeras e gravadores mais antigos.<br>"
+            "<b>6. Totalmente reversível:</b> na própria ferramenta há o botão <b>Retornar Padrão (Default)</b> para desfazer as alterações."
+            "</div>"
+        )
+        self.lbl_explanation = QLabel(steps_html)
+        self.lbl_explanation.setTextFormat(Qt.RichText)
+        self.lbl_explanation.setWordWrap(True)
+        self.lbl_explanation.setStyleSheet(
+            f"font-size: 11.5px; color: {p['text_main']}; background: transparent; border: none;"
+        )
+        body_lay.addWidget(self.lbl_explanation)
+        root.addWidget(body_card, 1)
+
+        # Observação / pergunta final
+        note_text = (
+            "Deseja abrir o Configurador IE / Edge para continuar? "
+            "(Nenhuma alteração será aplicada ao sistema até você confirmar a instalação como Administrador.)"
+        )
+        if not is_windows():
+            note_text = (
+                "Obs.: no Linux nenhuma alteração de navegador Windows é aplicada (apenas visualização/edição da lista XML).\n"
+                "Deseja abrir o Configurador IE / Edge mesmo assim?"
+            )
+        self.lbl_question = QLabel(note_text)
+        self.lbl_question.setWordWrap(True)
+        self.lbl_question.setStyleSheet(
+            f"font-size: 11.5px; font-weight: 600; color: {p['accent']}; background: transparent; border: none;"
+        )
+        root.addWidget(self.lbl_question)
+
+        # Botões Cancelar / OK
+        btn_row = QHBoxLayout()
+        btn_row.setSpacing(10)
+        btn_row.addStretch()
+
+        self.btn_cancel = QPushButton("Cancelar")
+        self.btn_cancel.setObjectName("confirmCancelBtn")
+        self.btn_cancel.setMinimumSize(110, 34)
+        self.btn_cancel.setCursor(Qt.PointingHandCursor)
+        self.btn_cancel.clicked.connect(self.reject)
+        btn_row.addWidget(self.btn_cancel)
+
+        self.btn_ok = QPushButton("OK")
+        self.btn_ok.setObjectName("confirmOkBtn")
+        self.btn_ok.setMinimumSize(120, 34)
+        self.btn_ok.setDefault(True)
+        self.btn_ok.setCursor(Qt.PointingHandCursor)
+        self.btn_ok.clicked.connect(self.accept)
+        btn_row.addWidget(self.btn_ok)
+
+        root.addLayout(btn_row)
+
+    def _apply_theme(self) -> None:
+        p = self._palette
+        self.setStyleSheet(f"""
+            QDialog {{
+                background-color: {p['bg']};
+                color: {p['text_main']};
+            }}
+            QFrame#confirmHero, QFrame#confirmBody {{
+                background-color: {p['card_bg']};
+                border: 1px solid {p['border']};
+                border-radius: 8px;
+            }}
+            QPushButton#confirmCancelBtn {{
+                background-color: {p['btn_bg']};
+                color: {p['btn_text']};
+                border: 1px solid {p['border']};
+                border-radius: 6px;
+                padding: 5px 16px;
+                font-size: 12px;
+                font-weight: 600;
+            }}
+            QPushButton#confirmCancelBtn:hover {{
+                background-color: {p['btn_hover']};
+            }}
+            QPushButton#confirmOkBtn {{
+                background: {p['install_bg']};
+                color: #ffffff;
+                border: none;
+                border-radius: 6px;
+                padding: 5px 20px;
+                font-size: 12px;
+                font-weight: 700;
+            }}
+            QPushButton#confirmOkBtn:hover {{
+                background: {p['install_hover']};
+            }}
+        """)
+
+
 class IeCameraConfigDialog(QDialog):
     """Tela apresentável para Instalar / Retornar Padrão do IE & Edge Modo IE para câmeras CFTV."""
 
@@ -746,6 +902,21 @@ class IeCameraConfigDialog(QDialog):
         if self._worker is not None and self._worker.isRunning():
             return
         if not self._ensure_windows_admin_ready():
+            return
+
+        ans = QMessageBox.question(
+            self,
+            "Confirmar Configuração do Navegador (IE / Edge)",
+            "Este processo irá:\n"
+            "• Criar backup automático do Registro do Windows (.reg)\n"
+            "• Ativar/instalar o motor Internet Explorer (MSHTML) se necessário\n"
+            "• Configurar o Modo IE no Microsoft Edge e gerar a lista XML de câmeras\n"
+            "• Liberar controles ActiveX, Sites Confiáveis LAN e TLS legado (1.0–1.2)\n\n"
+            "Deseja continuar com a alteração do navegador?",
+            QMessageBox.Ok | QMessageBox.Cancel,
+            QMessageBox.Ok,
+        )
+        if ans != QMessageBox.Ok:
             return
 
         self._populate_steps_table(INSTALL_STEPS)

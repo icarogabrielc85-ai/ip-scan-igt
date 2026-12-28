@@ -33,7 +33,12 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
-from core.cable_diagnostic_engine import CableDiagResult, LocalCableDiagWorker
+from core.cable_diagnostic_engine import (
+    TDR_COMPATIBLE_NICS,
+    CableDiagResult,
+    LocalCableDiagWorker,
+    assess_nic_tdr_compatibility,
+)
 from core.scanner_engine import get_all_network_interfaces
 from core.wifi_diagnostic_engine import (
     LocalWifiDiagWorker,
@@ -633,6 +638,113 @@ class CableDiagnosticDialog(QDialog):
         cn_layout2.addLayout(grid_noise)
         layout.addWidget(card_noise)
 
+        # 4. Modelos de Placas de Rede e Chipsets Compatíveis com TDR Real (PHY)
+        card_compat = QFrame(page)
+        card_compat.setObjectName("cardFrame")
+        cc_layout = QVBoxLayout(card_compat)
+        cc_layout.setContentsMargins(16, 14, 16, 14)
+        cc_layout.setSpacing(10)
+
+        compat_hdr = QHBoxLayout()
+        lbl_compat_t = QLabel("🧩 MODELOS DE PLACAS DE REDE E CHIPSETS COMPATÍVEIS COM TDR REAL (PHY)")
+        lbl_compat_t.setFont(QFont("Segoe UI", 9, QFont.Bold))
+        lbl_compat_t.setStyleSheet(f"color: {self.palette['accent']};")
+        compat_hdr.addWidget(lbl_compat_t)
+        compat_hdr.addStretch(1)
+
+        lbl_compat_hint = QLabel("Requer Linux (ethtool_netlink) + PHY compatível • Alternativa: TDR via Switch Gerenciável")
+        lbl_compat_hint.setFont(QFont("Segoe UI", 8))
+        lbl_compat_hint.setStyleSheet(f"color: {self.palette['text_muted']};")
+        compat_hdr.addWidget(lbl_compat_hint)
+        cc_layout.addLayout(compat_hdr)
+
+        # Banner dinâmico da placa atualmente selecionada
+        self.frame_tdr_compat_banner = QFrame(card_compat)
+        self.frame_tdr_compat_banner.setObjectName("cardSubFrame")
+        banner_layout = QHBoxLayout(self.frame_tdr_compat_banner)
+        banner_layout.setContentsMargins(12, 8, 12, 8)
+        banner_layout.setSpacing(10)
+
+        self.lbl_tdr_compat_badge = QLabel("⚪ Analisando placa selecionada...")
+        self.lbl_tdr_compat_badge.setFont(QFont("Segoe UI", 9, QFont.Bold))
+        self.lbl_tdr_compat_badge.setStyleSheet(
+            f"background-color: {self.palette['card_bg']}; color: {self.palette['text_main']}; "
+            f"border: 1px solid {self.palette['border']}; padding: 4px 10px; border-radius: 6px;"
+        )
+        banner_layout.addWidget(self.lbl_tdr_compat_badge, 0, Qt.AlignTop)
+
+        self.lbl_tdr_compat_summary = QLabel(
+            "Selecione uma interface Ethernet acima para verificar se o chipset/driver atual suporta reflectometria TDR por hardware."
+        )
+        self.lbl_tdr_compat_summary.setFont(QFont("Segoe UI", 9))
+        self.lbl_tdr_compat_summary.setWordWrap(True)
+        self.lbl_tdr_compat_summary.setStyleSheet(f"color: {self.palette['text_sub']};")
+        banner_layout.addWidget(self.lbl_tdr_compat_summary, 1)
+        cc_layout.addWidget(self.frame_tdr_compat_banner)
+
+        # Tabela de compatibilidade de modelos de placa/PHY
+        self.table_tdr_compat = QTableWidget(len(TDR_COMPATIBLE_NICS), 5)
+        self.table_tdr_compat.setHorizontalHeaderLabels([
+            "Fabricante / Família",
+            "Modelos / Chipsets",
+            "Driver Linux",
+            "Suporte TDR",
+            "Observações",
+        ])
+        self.table_tdr_compat.setAlternatingRowColors(True)
+        self.table_tdr_compat.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.table_tdr_compat.setSelectionBehavior(QTableWidget.SelectRows)
+        self.table_tdr_compat.setSelectionMode(QTableWidget.SingleSelection)
+        self.table_tdr_compat.setWordWrap(True)
+        self.table_tdr_compat.verticalHeader().setVisible(False)
+        hdr = self.table_tdr_compat.horizontalHeader()
+        hdr.setSectionResizeMode(0, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(1, QHeaderView.Stretch)
+        hdr.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        hdr.setSectionResizeMode(4, QHeaderView.Stretch)
+
+        for row_idx, item in enumerate(TDR_COMPATIBLE_NICS):
+            status_code = item.get("status", "unknown")
+            if status_code == "compatible":
+                status_color = QColor(self.palette["success"])
+            elif status_code == "partial":
+                status_color = QColor(self.palette["warning"])
+            else:
+                status_color = QColor(self.palette["danger"])
+
+            vals = [
+                f"{item.get('vendor', '')}\n({item.get('bus_type', '')})",
+                item.get("models", ""),
+                item.get("driver", ""),
+                item.get("support_label", ""),
+                item.get("notes", ""),
+            ]
+            for col_idx, text_val in enumerate(vals):
+                cell = QTableWidgetItem(text_val)
+                cell.setToolTip(text_val)
+                if col_idx == 0:
+                    f_bold = cell.font()
+                    f_bold.setBold(True)
+                    cell.setFont(f_bold)
+                elif col_idx == 3:
+                    f_bold = cell.font()
+                    f_bold.setBold(True)
+                    cell.setFont(f_bold)
+                    cell.setForeground(status_color)
+                self.table_tdr_compat.setItem(row_idx, col_idx, cell)
+
+        self.table_tdr_compat.resizeRowsToContents()
+        total_h = self.table_tdr_compat.horizontalHeader().height() + 12
+        for r in range(self.table_tdr_compat.rowCount()):
+            row_h = max(36, self.table_tdr_compat.rowHeight(r) + 6)
+            self.table_tdr_compat.setRowHeight(r, row_h)
+            total_h += row_h
+        self.table_tdr_compat.setMinimumHeight(min(360, total_h))
+        cc_layout.addWidget(self.table_tdr_compat)
+
+        layout.addWidget(card_compat)
+
         return page
 
     def _create_wifi_page(self) -> QWidget:
@@ -913,6 +1025,7 @@ class CableDiagnosticDialog(QDialog):
         self.lbl_nic_model.setText(res.nic_model)
         self.lbl_nic_mac.setText(f"MAC da Placa: {res.mac_address or '--:--:--:--:--:--'}")
         self.lbl_nic_driver.setText(f"Driver do Kernel: {res.nic_driver}")
+        self._update_tdr_compat_banner(res)
 
         if res.link_up:
             self.lbl_nic_carrier.setText(f"Link Físico: Ativo ({res.speed_mbps} Mbps {res.duplex}-Duplex)")
@@ -967,6 +1080,47 @@ class CableDiagnosticDialog(QDialog):
                 f"✓ Diagnóstico concluído na placa '{res.interface_name}'! {res.overall_condition}."
             )
         self.lbl_global_status.setStyleSheet(f"color: {self.palette['success']};")
+
+    def _update_tdr_compat_banner(self, res: CableDiagResult):
+        """Atualiza o banner de compatibilidade TDR com base na placa e resultado real."""
+        if not hasattr(self, "lbl_tdr_compat_badge"):
+            return
+
+        if res.tdr_performed and res.tdr_supported is True:
+            status = "compatible"
+            badge = "🟢 TDR Confirmado na Placa Atual"
+            summary = (
+                f"Placa '{res.interface_name}' ({res.nic_model} • driver '{res.nic_driver}') "
+                f"executou TDR por hardware com sucesso ({res.tdr_source or 'PHY'})."
+            )
+        elif res.tdr_performed and res.tdr_supported is False:
+            status = "unsupported"
+            badge = "🔴 Placa Atual Não Suporta TDR Real"
+            summary = (
+                f"Teste confirmado: '{res.interface_name}' ({res.nic_model} • driver '{res.nic_driver}') "
+                "retornou sem suporte a TDR. Consulte na tabela abaixo os modelos compatíveis ou use o TDR pelo Switch."
+            )
+        else:
+            assessment = assess_nic_tdr_compatibility(res.nic_model, res.nic_driver)
+            status = assessment["status"]
+            badge = assessment["badge"]
+            summary = assessment["summary"]
+
+        if status == "compatible":
+            bg_c, fg_c = self.palette["success_bg"], self.palette["success_text"]
+        elif status == "partial":
+            bg_c, fg_c = self.palette["warning_bg"], self.palette["warning_text"]
+        elif status == "unsupported":
+            bg_c, fg_c = self.palette["danger_bg"], self.palette["danger_text"]
+        else:
+            bg_c, fg_c = self.palette["card_bg"], self.palette["text_main"]
+
+        self.lbl_tdr_compat_badge.setText(badge)
+        self.lbl_tdr_compat_badge.setStyleSheet(
+            f"background-color: {bg_c}; color: {fg_c}; padding: 4px 10px; "
+            f"border-radius: 6px; font-weight: bold;"
+        )
+        self.lbl_tdr_compat_summary.setText(summary)
 
     @pyqtSlot(str)
     def _on_cable_diag_error(self, err: str):

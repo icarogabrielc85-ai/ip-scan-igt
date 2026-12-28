@@ -182,6 +182,7 @@ from core.i18n import SUPPORTED_LANGUAGES, get_current_language, set_current_lan
 
 from core.scanner_engine import (
     HostRecord,
+    active_arp_scan,
     build_resources_for_host,
     classify_device,
     correlate_host_vulnerabilities,
@@ -240,7 +241,26 @@ class ScanWorker(QThread):
         start_time = time.time()
         found_count = 0
         try:
-            arp_cache = read_linux_arp_table()
+            arp_cache = read_linux_arp_table(force_refresh=True)
+
+            live_arp_map = None
+            if self._is_running:
+                iface_name = self.local_info.get("name") or self.local_info.get("interface", "")
+                local_ip = self.local_info.get("ip", "")
+                prefix = str(self.local_info.get("cidr") or self.local_info.get("prefix") or "24")
+                if iface_name:
+                    self.progress_updated.emit(0, len(self.ip_list), "Verificando dispositivos ativos na rede local (ARP L2 em tempo real)...")
+                    try:
+                        live_arp_map = active_arp_scan(
+                            self.ip_list,
+                            iface_name=iface_name,
+                            local_ip=local_ip,
+                            prefix=prefix,
+                            timeout_ms=900,
+                        )
+                    except Exception as e:
+                        print(f"Active ARP L2 scan error: {e}")
+                        live_arp_map = None
 
             onvif_cache = {}
             if self.enable_onvif and self._is_running:
@@ -262,7 +282,7 @@ class ScanWorker(QThread):
             if self.enable_onvif and self._is_running:
                 iface_name = self.local_info.get("name") or self.local_info.get("interface", "")
                 local_ip = self.local_info.get("ip", "")
-                prefix = self.local_info.get("prefix", "24")
+                prefix = str(self.local_info.get("cidr") or self.local_info.get("prefix") or "24")
                 self.progress_updated.emit(0, len(self.ip_list), "Descoberta L2 SADP / Dahua / CFTV (mesmo fora da faixa IP)...")
                 try:
                     cctv_l2_devices, _ = discover_all_cctv_devices(
@@ -281,7 +301,16 @@ class ScanWorker(QThread):
 
             with ThreadPoolExecutor(max_workers=self.max_workers) as executor:
                 future_to_ip = {
-                    executor.submit(scan_single_ip, ip, arp_cache, self.local_info, onvif_cache, False, upnp_cache): ip
+                    executor.submit(
+                        scan_single_ip,
+                        ip,
+                        arp_cache,
+                        self.local_info,
+                        onvif_cache,
+                        False,
+                        upnp_cache,
+                        live_arp_map,
+                    ): ip
                     for ip in self.ip_list
                 }
 
@@ -707,6 +736,11 @@ class MainWindow(QMainWindow):
         self.act_wifi_diag.triggered.connect(self.open_wifi_diagnostic_dialog)
         self.menu_tools.addAction(self.act_wifi_diag)
 
+        self.act_nic_hw = QAction("🖧 Informações da Placa de Rede (Chipset, Formato & Capacidades)...", self)
+        self.act_nic_hw.setShortcut("Ctrl+Shift+I")
+        self.act_nic_hw.triggered.connect(lambda: self.open_nic_hardware_dialog())
+        self.menu_tools.addAction(self.act_nic_hw)
+
         self.act_cctv_l2 = QAction("🎥 Descoberta L2 / SADP (Câmeras Fora da Faixa)...", self)
         self.act_cctv_l2.triggered.connect(self.open_cctv_discovery_dialog)
         self.menu_tools.addAction(self.act_cctv_l2)
@@ -796,6 +830,25 @@ class MainWindow(QMainWindow):
         self.act_changelog = QAction("Histórico de Versões e Atualizações...", self)
         self.act_changelog.triggered.connect(self.show_changelog_dialog)
         self.menu_help.addAction(self.act_changelog)
+
+        # Submenu Download (GitHub Releases e Projeto no GitHub)
+        from core.updater_engine import GITHUB_REPO
+        self.menu_help_download = self.menu_help.addMenu("📥 Download")
+
+        self.act_download_releases = QAction("🚀 Releases no GitHub (Download Direto)", self)
+        self.act_download_releases.setToolTip(f"https://github.com/{GITHUB_REPO}/releases")
+        self.act_download_releases.triggered.connect(
+            lambda: self._open_external_link(f"https://github.com/{GITHUB_REPO}/releases")
+        )
+        self.menu_help_download.addAction(self.act_download_releases)
+
+        self.act_download_repo = QAction("🌐 Projeto no GitHub (Repositório Oficial)", self)
+        self.act_download_repo.setToolTip(f"https://github.com/{GITHUB_REPO}")
+        self.act_download_repo.triggered.connect(
+            lambda: self._open_external_link(f"https://github.com/{GITHUB_REPO}")
+        )
+        self.menu_help_download.addAction(self.act_download_repo)
+
         self.menu_help.addSeparator()
 
         self.act_about = QAction(tr("about"), self)
@@ -1233,6 +1286,20 @@ class MainWindow(QMainWindow):
         self.topology_widget.host_context_menu.connect(self.on_topology_host_context_menu)
         self.main_tabs.addTab(self.topology_widget, tr("tab_topology", "🗺️ Topologia"))
 
+        # Tab 4: Dossiê Completo de Hardware da Placa de Rede (lazy-loaded ao abrir aba)
+        from ui.nic_hardware_dialog import NicHardwareWidget
+        cur_iface_name = self.local_info.get("name") or self.local_info.get("interface", "")
+        self.nic_info_widget = NicHardwareWidget(
+            self,
+            is_dark=self.is_dark_mode,
+            preferred_iface=cur_iface_name,
+            embedded=True,
+            auto_load=False,
+        )
+        self.nic_info_widget.popout_requested.connect(self.open_nic_hardware_dialog)
+        self.main_tabs.addTab(self.nic_info_widget, "🖧 Placa de Rede")
+        self.main_tabs.currentChanged.connect(self._on_main_tab_changed)
+
         self.main_splitter.addWidget(self.main_tabs)
 
         # Lower Area: Retractable Live Ping Oscilloscope & Properties Inspector
@@ -1243,30 +1310,55 @@ class MainWindow(QMainWindow):
         panel_layout.setSpacing(0)
 
         # Panel header bar
-        panel_header = QFrame()
-        panel_header.setObjectName("panelHeader")
-        pheader_layout = QHBoxLayout(panel_header)
-        pheader_layout.setContentsMargins(10, 4, 10, 4)
+        self.panel_header = QFrame()
+        self.panel_header.setObjectName("panelHeader")
+        pheader_layout = QHBoxLayout(self.panel_header)
+        pheader_layout.setContentsMargins(10, 4, 8, 4)
+        pheader_layout.setSpacing(3)
 
         self.lbl_panel_title = QLabel("● Monitor de Ping Dinâmico & Detalhes: [Selecione um dispositivo da lista]")
         self.lbl_panel_title.setStyleSheet("font-weight: bold; font-size: 12px;")
         pheader_layout.addWidget(self.lbl_panel_title)
         pheader_layout.addStretch()
 
+        self.btn_min_panel = QPushButton("−")
+        self.btn_min_panel.setObjectName("panelCtrlBtn")
+        self.btn_min_panel.setFixedSize(24, 22)
+        self.btn_min_panel.setCursor(Qt.PointingHandCursor)
+        self.btn_min_panel.setToolTip("Minimizar painel para barra")
+        self.btn_min_panel.clicked.connect(self.toggle_minimize_bottom_panel)
+        pheader_layout.addWidget(self.btn_min_panel)
+
+        self.btn_max_panel = QPushButton("□")
+        self.btn_max_panel.setObjectName("panelCtrlBtn")
+        self.btn_max_panel.setFixedSize(24, 22)
+        self.btn_max_panel.setCursor(Qt.PointingHandCursor)
+        self.btn_max_panel.setToolTip("Maximizar painel")
+        self.btn_max_panel.clicked.connect(self.toggle_maximize_bottom_panel)
+        pheader_layout.addWidget(self.btn_max_panel)
+
         self.btn_hide_panel = QPushButton("✕ Fechar")
-        self.btn_hide_panel.setFixedHeight(24)
+        self.btn_hide_panel.setObjectName("panelCloseBtn")
+        self.btn_hide_panel.setFixedHeight(22)
+        self.btn_hide_panel.setCursor(Qt.PointingHandCursor)
+        self.btn_hide_panel.setToolTip("Fechar painel do monitor")
         self.btn_hide_panel.clicked.connect(lambda: self.set_bottom_panel_visible(False))
         pheader_layout.addWidget(self.btn_hide_panel)
-        panel_layout.addWidget(panel_header)
+        panel_layout.addWidget(self.panel_header)
+
+        # Panel content wrapper (allows smooth collapse to header bar and full maximize)
+        self.bottom_panel_content = QWidget()
+        self.bottom_panel_content.setMinimumHeight(0)
+        self.bottom_panel_content.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
 
         # Panel content: Left = Oscilloscope, Right = Details Table & Actions
-        content_box = QHBoxLayout()
+        content_box = QHBoxLayout(self.bottom_panel_content)
         content_box.setContentsMargins(6, 6, 6, 6)
         content_box.setSpacing(8)
 
         # Left: Live Ping Sparkline
         self.oscilloscope = LivePingOscilloscope()
-        self.oscilloscope.setMinimumHeight(95)
+        self.oscilloscope.setMinimumHeight(0)
         content_box.addWidget(self.oscilloscope, 5)
 
         # Right: Details Table + Actions
@@ -1274,6 +1366,7 @@ class MainWindow(QMainWindow):
         right_box.setSpacing(5)
 
         self.details_table = QTableWidget(0, 2)
+        self.details_table.setMinimumHeight(0)
         self.details_table.setHorizontalHeaderLabels(["Propriedade", "Valor Detalhado"])
         self.details_table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeToContents)
         self.details_table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
@@ -1376,10 +1469,18 @@ class MainWindow(QMainWindow):
         right_box.addLayout(actions_row2)
 
         content_box.addLayout(right_box, 5)
-        panel_layout.addLayout(content_box)
+        panel_layout.addWidget(self.bottom_panel_content, 1)
+
+        self._bottom_panel_state = "normal"  # "normal" | "minimized" | "maximized"
+        self._bottom_panel_saved_sizes = None
 
         self.main_splitter.addWidget(self.bottom_panel)
+        self.main_splitter.setCollapsible(0, True)
+        self.main_splitter.setCollapsible(1, False)
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 1)
         self.main_splitter.setSizes([415, 215])
+        self.main_splitter.splitterMoved.connect(self._on_main_splitter_moved)
 
         main_layout.addWidget(self.main_splitter)
 
@@ -1741,6 +1842,8 @@ class MainWindow(QMainWindow):
         self.oscilloscope.update()
         if hasattr(self, "topology_widget"):
             self.topology_widget.apply_theme(self.is_dark_mode)
+        if hasattr(self, "nic_info_widget"):
+            self.nic_info_widget.apply_theme(self.is_dark_mode)
         self.lbl_threads.setStyleSheet(
             "color: #38bdf8; font-weight: bold; margin-left: 10px;" if self.is_dark_mode
             else "color: #164e78; font-weight: bold; margin-left: 10px;"
@@ -1750,17 +1853,139 @@ class MainWindow(QMainWindow):
         self.is_dark_mode = not self.is_dark_mode
         self.apply_theme()
 
+    def _open_external_link(self, url: str):
+        if QDesktopServices.openUrl(QUrl(url)):
+            return
+        if not IS_WINDOWS:
+            try:
+                from core.config_paths import build_clean_subprocess_env
+                subprocess.Popen(
+                    ["xdg-open", url],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    env=build_clean_subprocess_env(),
+                    start_new_session=True,
+                )
+            except Exception:
+                pass
+
     def toggle_bottom_panel(self):
         vis = not self.bottom_panel.isVisible()
         self.set_bottom_panel_visible(vis)
+
+    def _get_bottom_panel_header_height(self) -> int:
+        if hasattr(self, "panel_header") and self.panel_header is not None:
+            return max(
+                self.panel_header.sizeHint().height(),
+                self.panel_header.minimumSizeHint().height(),
+                30,
+            )
+        return 32
+
+    def _update_bottom_panel_controls(self):
+        state = getattr(self, "_bottom_panel_state", "normal")
+        if hasattr(self, "btn_min_panel"):
+            if state == "minimized":
+                self.btn_min_panel.setText("▴")
+                self.btn_min_panel.setToolTip("Restaurar painel")
+            else:
+                self.btn_min_panel.setText("−")
+                self.btn_min_panel.setToolTip("Minimizar painel para barra")
+        if hasattr(self, "btn_max_panel"):
+            if state == "maximized":
+                self.btn_max_panel.setText("❐")
+                self.btn_max_panel.setToolTip("Restaurar tamanho normal")
+            else:
+                self.btn_max_panel.setText("□")
+                self.btn_max_panel.setToolTip("Maximizar painel")
+
+    def _on_main_splitter_moved(self, pos: int, index: int):
+        if not self.bottom_panel.isVisible():
+            return
+        sizes = self.main_splitter.sizes()
+        if len(sizes) < 2:
+            return
+        top_h, bot_h = sizes[0], sizes[1]
+        hdr_h = self._get_bottom_panel_header_height()
+        if bot_h <= hdr_h + 12:
+            self._bottom_panel_state = "minimized"
+            self.main_splitter.setStretchFactor(0, 1)
+            self.main_splitter.setStretchFactor(1, 0)
+        elif top_h <= 12:
+            self._bottom_panel_state = "maximized"
+            self.main_splitter.setStretchFactor(0, 0)
+            self.main_splitter.setStretchFactor(1, 1)
+        else:
+            self._bottom_panel_state = "normal"
+            self._bottom_panel_saved_sizes = [top_h, bot_h]
+            self.main_splitter.setStretchFactor(0, 3)
+            self.main_splitter.setStretchFactor(1, 1)
+        self._update_bottom_panel_controls()
+
+    def restore_bottom_panel(self):
+        self._bottom_panel_state = "normal"
+        total_h = sum(self.main_splitter.sizes()) or self.main_splitter.height()
+        hdr_h = self._get_bottom_panel_header_height()
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 1)
+        if total_h > 0:
+            saved = getattr(self, "_bottom_panel_saved_sizes", None)
+            if saved and len(saved) == 2 and sum(saved) > 0:
+                ratio_bot = saved[1] / sum(saved)
+                bot_h = max(hdr_h + 80, min(total_h - 80, int(total_h * ratio_bot)))
+                top_h = max(0, total_h - bot_h)
+                self.main_splitter.setSizes([top_h, bot_h])
+            else:
+                self.main_splitter.setSizes([int(total_h * 0.72), int(total_h * 0.28)])
+        self._update_bottom_panel_controls()
+
+    def toggle_minimize_bottom_panel(self):
+        if not self.bottom_panel.isVisible():
+            return
+        if self._bottom_panel_state == "minimized":
+            self.restore_bottom_panel()
+            return
+        hdr_h = self._get_bottom_panel_header_height()
+        sizes = self.main_splitter.sizes()
+        if self._bottom_panel_state == "normal" and len(sizes) == 2 and sizes[0] > 20 and sizes[1] > hdr_h + 20:
+            self._bottom_panel_saved_sizes = list(sizes)
+        total_h = sum(sizes) or self.main_splitter.height()
+        self._bottom_panel_state = "minimized"
+        self.main_splitter.setStretchFactor(0, 1)
+        self.main_splitter.setStretchFactor(1, 0)
+        if total_h > 0:
+            self.main_splitter.setSizes([max(0, total_h - hdr_h), hdr_h])
+        self._update_bottom_panel_controls()
+
+    def toggle_maximize_bottom_panel(self):
+        if not self.bottom_panel.isVisible():
+            self.set_bottom_panel_visible(True)
+        if self._bottom_panel_state == "maximized":
+            self.restore_bottom_panel()
+            return
+        hdr_h = self._get_bottom_panel_header_height()
+        sizes = self.main_splitter.sizes()
+        if self._bottom_panel_state == "normal" and len(sizes) == 2 and sizes[0] > 20 and sizes[1] > hdr_h + 20:
+            self._bottom_panel_saved_sizes = list(sizes)
+        total_h = sum(sizes) or self.main_splitter.height()
+        self._bottom_panel_state = "maximized"
+        self.main_splitter.setStretchFactor(0, 0)
+        self.main_splitter.setStretchFactor(1, 1)
+        if total_h > 0:
+            self.main_splitter.setSizes([0, total_h])
+        self._update_bottom_panel_controls()
 
     def set_bottom_panel_visible(self, visible: bool):
         self.bottom_panel.setVisible(visible)
         self.btn_panel_toggle.setChecked(visible)
         self.act_toggle_bottom.setChecked(visible)
+        self._bottom_panel_state = "normal"
+        self.main_splitter.setStretchFactor(0, 3)
+        self.main_splitter.setStretchFactor(1, 1)
         if visible and sum(self.main_splitter.sizes()) > 0:
             total_h = self.main_splitter.height()
             self.main_splitter.setSizes([int(total_h * 0.72), int(total_h * 0.28)])
+        self._update_bottom_panel_controls()
 
     def expand_all_results(self):
         current_tree = self.get_active_tree()
@@ -1872,6 +2097,9 @@ class MainWindow(QMainWindow):
 
             act_dialog = menu.addAction("⚙️  Gerenciar e Ver Detalhes das Placas...")
             act_dialog.triggered.connect(self.open_interface_dialog)
+
+            act_hw_info = menu.addAction("🔍  Hardware Completo da Placa (Chipset, Formato, Capacidades)...")
+            act_hw_info.triggered.connect(lambda: self.open_nic_hardware_dialog(current_name))
 
             # Popup menu right below the interface button
             btn_pos = self.btn_subnet.mapToGlobal(QPoint(0, self.btn_subnet.height() + 2))
@@ -2062,6 +2290,8 @@ class MainWindow(QMainWindow):
                 )
         if hasattr(self, "topology_widget"):
             self.topology_widget.set_network_data(self.records, self.local_info)
+        if hasattr(self, "nic_info_widget") and self.nic_info_widget._loaded_once:
+            self.nic_info_widget.select_interface(iface_name)
 
     def refresh_network_interfaces(self):
         new_info = get_local_network_info()
@@ -2085,6 +2315,23 @@ class MainWindow(QMainWindow):
         dlg = NetworkInterfaceDialog(self, current_interface=cur_name)
         try:
             dlg.interface_selected.connect(self.select_network_interface)
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
+
+    def _on_main_tab_changed(self, index: int):
+        if hasattr(self, "nic_info_widget"):
+            if self.main_tabs.widget(index) is self.nic_info_widget:
+                cur_name = self.local_info.get("name") or self.local_info.get("interface", "")
+                self.nic_info_widget.ensure_loaded(preferred_iface=cur_name)
+            else:
+                self.nic_info_widget.pause_live_updates()
+
+    def open_nic_hardware_dialog(self, iface_name: str = ""):
+        from ui.nic_hardware_dialog import NicHardwareDialog
+        cur_name = iface_name or self.local_info.get("name") or self.local_info.get("interface", "")
+        dlg = NicHardwareDialog(self, current_interface=cur_name, is_dark=self.is_dark_mode)
+        try:
             dlg.exec_()
         finally:
             dlg.deleteLater()
@@ -3701,7 +3948,14 @@ class MainWindow(QMainWindow):
             dlg.deleteLater()
 
     def open_ie_camera_config_dialog(self):
-        from ui.ie_camera_config_dialog import IeCameraConfigDialog
+        from ui.ie_camera_config_dialog import IeCameraConfigDialog, IeCameraConfirmDialog
+
+        confirm_dlg = IeCameraConfirmDialog(self, is_dark=self.is_dark_mode)
+        try:
+            if confirm_dlg.exec_() != QDialog.Accepted:
+                return
+        finally:
+            confirm_dlg.deleteLater()
 
         suggested_ips = []
         for ip, rec in (getattr(self, "hosts_data", {}) or {}).items():
@@ -4055,7 +4309,7 @@ class MainWindow(QMainWindow):
 """
 
     def export_results(self, fmt: str = "csv"):
-        records_to_export = self.records if self.main_tabs.currentIndex() == 0 else self.fav_records
+        records_to_export = self.records if self.main_tabs.currentIndex() != 1 else self.fav_records
         if not records_to_export:
             QMessageBox.information(self, tr("export_dialog_title", "Exportar"), tr("export_no_results", "Nenhum resultado para exportar."))
             return
@@ -4243,6 +4497,8 @@ class MainWindow(QMainWindow):
             return
 
         self.table_sweep_timer.stop()
+        if hasattr(self, "nic_info_widget") and self.nic_info_widget:
+            self.nic_info_widget.cleanup()
         if hasattr(self, "tray_icon") and self.tray_icon:
             self.tray_icon.hide()
 

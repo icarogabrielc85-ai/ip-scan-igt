@@ -999,19 +999,25 @@ def send_wake_on_lan(mac_address: str, broadcast_ip: str = "255.255.255.255", po
         return False
 
 
-_ARP_CACHE: Dict[str, str] = {}
+_ARP_CACHE: Dict[str, Tuple[str, str]] = {}
 _ARP_CACHE_TS: float = 0.0
 _ARP_LOCK = threading.Lock()
+_ARP_INVALID_MACS = {"00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"}
+_ARP_DEAD_STATES = {"FAILED", "INCOMPLETE"}
 
 
-def read_arp_table() -> Dict[str, str]:
+def read_arp_states(force_refresh: bool = False) -> Dict[str, Tuple[str, str]]:
+    """
+    Lê a tabela ARP/vizinhos do sistema operacional retornando {ip: (mac, estado)}.
+    No Linux ignora entradas FAILED/INCOMPLETE (ip neigh) e incompletas (Flags 0x0 em /proc/net/arp).
+    """
     global _ARP_CACHE, _ARP_CACHE_TS
     now = time.monotonic()
     with _ARP_LOCK:
-        if _ARP_CACHE and (now - _ARP_CACHE_TS) < 0.6:
+        if not force_refresh and _ARP_CACHE and (now - _ARP_CACHE_TS) < 0.6:
             return dict(_ARP_CACHE)
 
-    arp_map: Dict[str, str] = {}
+    states: Dict[str, Tuple[str, str]] = {}
     if IS_WINDOWS:
         try:
             kwargs = _get_windows_silent_kwargs()
@@ -1021,45 +1027,299 @@ def read_arp_table() -> Dict[str, str]:
                 if m:
                     ip_str = m.group(1)
                     mac_str = m.group(2).replace("-", ":").upper()
-                    if mac_str not in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
-                        arp_map[ip_str] = mac_str
+                    if mac_str not in _ARP_INVALID_MACS:
+                        states[ip_str] = (mac_str, "CACHE")
         except Exception:
             pass
         with _ARP_LOCK:
-            _ARP_CACHE = dict(arp_map)
+            _ARP_CACHE = dict(states)
             _ARP_CACHE_TS = time.monotonic()
-        return arp_map
+        return states
+
+    dead_ips = set()
+    try:
+        ip_bin = _find_sys_cmd("ip")
+        out = subprocess.check_output([ip_bin, "-4", "neigh", "show"], text=True, timeout=1.5)
+        for line in out.splitlines():
+            parts = line.split()
+            if not parts:
+                continue
+            ip_str = parts[0]
+            if not re.match(r"^\d+\.\d+\.\d+\.\d+$", ip_str):
+                continue
+            state = parts[-1].upper() if len(parts) >= 2 else ""
+            if state in _ARP_DEAD_STATES:
+                dead_ips.add(ip_str)
+                continue
+            m = re.search(r"\blladdr\s+([0-9a-fA-F:]{17})\b", line)
+            if m:
+                mac_str = m.group(1).upper()
+                if mac_str not in _ARP_INVALID_MACS:
+                    states[ip_str] = (mac_str, state or "CACHE")
+    except Exception:
+        pass
 
     try:
         with open("/proc/net/arp", "r", encoding="utf-8", errors="ignore") as f:
             for line in f.read().splitlines()[1:]:
                 parts = line.split()
                 if len(parts) >= 4:
-                    ip_str, mac = parts[0], parts[3].upper()
-                    if mac != "00:00:00:00:00:00" and ":" in mac:
-                        arp_map[ip_str] = mac
-    except Exception:
-        pass
-
-    try:
-        out = subprocess.check_output(["ip", "neigh", "show"], text=True, timeout=1.5)
-        for line in out.splitlines():
-            m = re.search(r"^(\d+\.\d+\.\d+\.\d+)\s+.*lladdr\s+([0-9a-fA-F:]{17})", line)
-            if m:
-                arp_map[m.group(1)] = m.group(2).upper()
+                    ip_str, flags_raw, mac = parts[0], parts[2], parts[3].upper()
+                    if ip_str in states or ip_str in dead_ips:
+                        continue
+                    try:
+                        # Flag 0x2 (ATF_COM) indica entrada ARP completa no kernel Linux
+                        if (int(flags_raw, 16) & 0x2) == 0:
+                            continue
+                    except ValueError:
+                        pass
+                    if mac not in _ARP_INVALID_MACS and ":" in mac:
+                        states[ip_str] = (mac, "CACHE")
     except Exception:
         pass
 
     with _ARP_LOCK:
-        _ARP_CACHE = dict(arp_map)
+        _ARP_CACHE = dict(states)
         _ARP_CACHE_TS = time.monotonic()
-    return arp_map
+    return states
+
+
+def read_arp_table(force_refresh: bool = False) -> Dict[str, str]:
+    """Retorna {ip: mac} filtrando entradas incompletas/falhas da tabela ARP do sistema."""
+    return {ip: mac for ip, (mac, _state) in read_arp_states(force_refresh=force_refresh).items()}
+
+
+def lookup_mac_for_ip(ip: str) -> str:
+    """
+    Obtém o MAC de um IP específico com consulta fresca imediata em caso de cache miss.
+    Evita que threads paralelas do scanner recebam o cache global de 0.6s capturado
+    antes de o probe_ping resolver o ARP daquele host no kernel.
+    """
+    if not ip:
+        return ""
+
+    cached = read_arp_table(force_refresh=False).get(ip, "")
+    if cached:
+        return cached
+
+    if IS_WINDOWS:
+        try:
+            kwargs = _get_windows_silent_kwargs()
+            out = subprocess.check_output(["arp", "-a", ip], text=True, timeout=1.2, **kwargs)
+            for line in out.splitlines():
+                m = re.search(
+                    r"\b" + re.escape(ip) + r"\s+([0-9a-fA-F]{2}(?:[-:][0-9a-fA-F]{2}){5})",
+                    line,
+                )
+                if m:
+                    mac_str = m.group(1).replace("-", ":").upper()
+                    if mac_str not in _ARP_INVALID_MACS:
+                        with _ARP_LOCK:
+                            _ARP_CACHE[ip] = (mac_str, "CACHE")
+                        return mac_str
+        except Exception:
+            pass
+        return ""
+
+    # 1. Consulta instantânea direta no /proc/net/arp (em memória no kernel, sem subprocess)
+    try:
+        with open("/proc/net/arp", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] == ip:
+                    flags_raw, mac = parts[2], parts[3].upper()
+                    try:
+                        if (int(flags_raw, 16) & 0x2) == 0:
+                            continue
+                    except ValueError:
+                        pass
+                    if mac not in _ARP_INVALID_MACS and ":" in mac:
+                        with _ARP_LOCK:
+                            _ARP_CACHE[ip] = (mac, "CACHE")
+                        return mac
+    except Exception:
+        pass
+
+    # 2. Fallback pontual via `ip -4 neigh show to <ip>`
+    try:
+        ip_bin = _find_sys_cmd("ip")
+        out = subprocess.check_output([ip_bin, "-4", "neigh", "show", "to", ip], text=True, timeout=1.0)
+        for line in out.splitlines():
+            parts = line.split()
+            if not parts or parts[0] != ip:
+                continue
+            state = parts[-1].upper() if len(parts) >= 2 else ""
+            if state in _ARP_DEAD_STATES:
+                continue
+            m = re.search(r"\blladdr\s+([0-9a-fA-F:]{17})\b", line)
+            if m:
+                mac = m.group(1).upper()
+                if mac not in _ARP_INVALID_MACS:
+                    with _ARP_LOCK:
+                        _ARP_CACHE[ip] = (mac, state or "CACHE")
+                    return mac
+    except Exception:
+        pass
+
+    return ""
+
+
+def _lookup_fresh_reachable_mac(ip: str) -> str:
+    """
+    Verifica em baixo custo se `ip` acabou de ser resolvido como REACHABLE no kernel Linux.
+    Lê /proc/net/arp primeiro (em memória, sem subprocess) e só consulta `ip neigh`
+    caso o IP efetivamente tenha uma entrada completa (Flags 0x2).
+    """
+    if IS_WINDOWS or not ip:
+        return ""
+
+    proc_mac = ""
+    try:
+        with open("/proc/net/arp", "r", encoding="utf-8", errors="ignore") as f:
+            for line in f.read().splitlines()[1:]:
+                parts = line.split()
+                if len(parts) >= 4 and parts[0] == ip:
+                    flags_raw, mac = parts[2], parts[3].upper()
+                    try:
+                        if (int(flags_raw, 16) & 0x2) == 0:
+                            return ""
+                    except ValueError:
+                        return ""
+                    if mac not in _ARP_INVALID_MACS and ":" in mac:
+                        proc_mac = mac
+                    break
+    except Exception:
+        return ""
+
+    if not proc_mac:
+        return ""
+
+    try:
+        ip_bin = _find_sys_cmd("ip")
+        out = subprocess.check_output([ip_bin, "-4", "neigh", "show", "to", ip], text=True, timeout=0.8)
+        for line in out.splitlines():
+            parts = line.split()
+            if not parts or parts[0] != ip:
+                continue
+            state = parts[-1].upper() if len(parts) >= 2 else ""
+            if state == "REACHABLE":
+                m = re.search(r"\blladdr\s+([0-9a-fA-F:]{17})\b", line)
+                mac = m.group(1).upper() if m else proc_mac
+                if mac not in _ARP_INVALID_MACS:
+                    with _ARP_LOCK:
+                        _ARP_CACHE[ip] = (mac, "REACHABLE")
+                    return mac
+    except Exception:
+        pass
+
+    return ""
+
 
 read_linux_arp_table = read_arp_table
 
 
-_TIME_RE = re.compile(r"(?:time|tempo)[=<]([0-9]+(?:[.,][0-9]+)?)\s*ms", re.I)
+def parse_active_arp_scan_output(stdout: str) -> Optional[Dict[str, Tuple[str, float]]]:
+    """
+    Interpreta a saída estruturada de `ipscan-l2-sniffer --arp-scan`.
+    Retorna None caso o marcador ARP_SCAN_DONE não esteja presente (ex.: binário antigo).
+    """
+    if not stdout:
+        return None
+    alive_map: Dict[str, Tuple[str, float]] = {}
+    done = False
+    for raw_line in stdout.splitlines():
+        line = raw_line.strip()
+        if line == "ARP_SCAN_DONE":
+            done = True
+            continue
+        if line.startswith("ARP_ALIVE:"):
+            # Formato: ARP_ALIVE:<ip>:<AA:BB:CC:DD:EE:FF>:<rtt_ms>
+            m = re.match(
+                r"^ARP_ALIVE:(\d{1,3}(?:\.\d{1,3}){3}):([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5}):([0-9]+(?:\.[0-9]+)?)$",
+                line,
+            )
+            if m:
+                ip_str = m.group(1)
+                mac_str = m.group(2).upper()
+                try:
+                    rtt_ms = float(m.group(3))
+                except ValueError:
+                    rtt_ms = 0.35
+                if mac_str not in _ARP_INVALID_MACS:
+                    alive_map[ip_str] = (mac_str, rtt_ms)
+    return alive_map if done else None
+
+
+def active_arp_scan(
+    ip_list: List[str],
+    iface_name: str = "",
+    local_ip: str = "",
+    prefix: str = "",
+    timeout_ms: int = 900,
+) -> Optional[Dict[str, Tuple[str, float]]]:
+    """
+    Executa sonda ARP L2 ativa em tempo real (ARP Who-Has direto no fio) via ipscan-l2-sniffer.
+    Diferente da tabela ARP em cache do sistema operacional, apenas equipamentos ligados que
+    respondem efetivamente com ARP Reply no momento da varredura são retornados.
+    Retorna None quando o auxiliar nativo não está disponível ou não possui CAP_NET_RAW.
+    """
+    if IS_WINDOWS or not iface_name or not ip_list:
+        return None
+
+    try:
+        from core.lldp_engine import check_sniffer_binary_cap, find_l2_sniffer_binary
+        sniffer_bin = find_l2_sniffer_binary()
+        if not sniffer_bin or not check_sniffer_binary_cap(sniffer_bin):
+            return None
+    except Exception:
+        return None
+
+    local_targets: List[str] = []
+    local_net = None
+    if local_ip and prefix:
+        try:
+            local_net = ipaddress.IPv4Network(f"{local_ip}/{prefix}", strict=False)
+        except Exception:
+            local_net = None
+
+    for ip_str in ip_list:
+        if ip_str == local_ip:
+            continue
+        if local_net is not None:
+            try:
+                if ipaddress.IPv4Address(ip_str) not in local_net:
+                    continue
+            except Exception:
+                continue
+        local_targets.append(ip_str)
+
+    if not local_targets:
+        return {}
+
+    try:
+        wait_timeout = max(4.0, (timeout_ms / 1000.0) + 3.0 + (len(local_targets) / 4000.0))
+        proc = subprocess.run(
+            [sniffer_bin, "--arp-scan", iface_name, str(int(timeout_ms))],
+            input="\n".join(local_targets) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=wait_timeout,
+        )
+        if proc.returncode != 0:
+            return None
+        return parse_active_arp_scan_output(proc.stdout or "")
+    except Exception:
+        return None
+
+
+_TIME_RE = re.compile(r"(?:time|tempo|tiempo|temps|zeit)[=<]([0-9]+(?:[.,][0-9]+)?)\s*m?s", re.I)
 _TTL_RE = re.compile(r"ttl[=:](\d+)", re.I)
+_PING_UNREACHABLE_RE = re.compile(
+    r"(?:unreachable|inacess[ií]vel|inaccesible|unerreichbar|inaccessible|"
+    r"100%\s+(?:packet\s+loss|de\s+perda|loss|perdidos|verloren)|"
+    r"0\s+(?:received|recebidos|recibidos|re[çc]us|empfangen))",
+    re.I,
+)
 
 
 def probe_ping(
@@ -1091,16 +1351,15 @@ def probe_ping(
         )
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         if proc.returncode == 0:
-            out = proc.stdout
-            rtt = elapsed_ms
+            out = proc.stdout or ""
             tm = _TIME_RE.search(out)
-            if tm:
-                rtt = float(tm.group(1).replace(",", "."))
-            ttl = -1
             ttlm = _TTL_RE.search(out)
-            if ttlm:
-                ttl = int(ttlm.group(1))
-            return True, rtt, ttl, "ICMP"
+            # Windows ping.exe retorna código 0 mesmo em "Host de destino inacessível";
+            # exige resposta ICMP real (TTL ou RTT presente e sem indicador de inacessível).
+            if (tm or ttlm) and not _PING_UNREACHABLE_RE.search(out):
+                rtt = float(tm.group(1).replace(",", ".")) if tm else elapsed_ms
+                ttl = int(ttlm.group(1)) if ttlm else -1
+                return True, rtt, ttl, "ICMP"
     except Exception:
         pass
 
@@ -1632,6 +1891,7 @@ def scan_single_ip(
     onvif_cache: Optional[Dict[str, dict]] = None,
     scan_dead: bool = False,
     upnp_cache: Optional[Dict[str, UpnpDeviceInfo]] = None,
+    live_arp_map: Optional[Dict[str, Tuple[str, float]]] = None,
 ) -> Optional[HostRecord]:
     rec = HostRecord(ip=ip)
     is_self = ip == local_info.get("ip")
@@ -1639,15 +1899,40 @@ def scan_single_ip(
     if is_self:
         rec.mac = local_info.get("mac", "")
         rec.hostname = local_info.get("hostname", "")
-    elif ip in arp_table:
-        rec.mac = arp_table[ip]
 
     alive, rtt, ttl, method = probe_ping(ip, timeout_ms=550)
-    if not alive and rec.mac:
-        # Host is present in Linux ARP table even if blocking ICMP/TCP ping!
+
+    if not alive:
+        if is_self:
+            alive = True
+            rtt = 0.05
+            method = "LOCAL"
+        elif live_arp_map is not None and ip in live_arp_map:
+            # Confirmado por resposta ARP L2 real enviada pelo host durante ESTA varredura
+            live_mac, live_rtt = live_arp_map[ip]
+            alive = True
+            rtt = live_rtt
+            method = "ARP-L2"
+            if live_mac:
+                rec.mac = live_mac
+        elif live_arp_map is None and ip not in (arp_table or {}) and not IS_WINDOWS:
+            # Sem sonda ARP raw ativa: só aceita ARP do kernel se NÃO estava em cache antes
+            # da varredura e acabou de virar REACHABLE após o probe_ping (evita hosts desligados em cache)
+            fresh_mac = _lookup_fresh_reachable_mac(ip)
+            if fresh_mac:
+                alive = True
+                rtt = 0.5
+                method = "ARP-L2"
+                rec.mac = fresh_mac
+
+    if not alive and onvif_cache and ip in onvif_cache:
         alive = True
-        rtt = 0.35
-        method = "ARP-L2"
+        rtt = 1.0
+        method = "ONVIF"
+    elif not alive and upnp_cache and ip in upnp_cache:
+        alive = True
+        rtt = 1.0
+        method = "UPnP"
 
     rec.alive = alive
     rec.rtt_ms = rtt
@@ -1656,6 +1941,9 @@ def scan_single_ip(
 
     if not alive and not scan_dead:
         return None
+
+    if not rec.mac and live_arp_map and ip in live_arp_map:
+        rec.mac = live_arp_map[ip][0]
 
     # Merge ONVIF discovery info if pre-discovered via multicast
     if onvif_cache and ip in onvif_cache:
@@ -1679,11 +1967,12 @@ def scan_single_ip(
         if not rec.hostname and up_dev.friendly_name:
             rec.hostname = up_dev.friendly_name
 
-    # Refresh MAC from kernel ARP table after ping triggered ARP resolution
+    # Refresh MAC from kernel ARP table after confirmed live response
+    # Usa lookup_mac_for_ip para contornar cache global de 0.6s em threads paralelas
     if not rec.mac:
-        fresh_arp = read_linux_arp_table()
-        if ip in fresh_arp:
-            rec.mac = fresh_arp[ip]
+        rec.mac = lookup_mac_for_ip(ip)
+        if not rec.mac and alive and arp_table and ip in arp_table:
+            rec.mac = arp_table[ip]
 
     if rec.mac:
         rec.vendor = OUI_DB.lookup(rec.mac) or OUI_DB.lookup_online(rec.mac) or rec.vendor

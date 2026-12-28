@@ -9,8 +9,8 @@ import sys
 from core.config_paths import get_project_root
 
 # Versão Semântica Oficial (MAJOR.MINOR.PATCH)
-APP_VERSION = "2.16.1"
-APP_RELEASE_DATE = "09/12/2026"
+APP_VERSION = "2.17.0"
+APP_RELEASE_DATE = "27/12/2026"
 
 _IS_WINDOWS = sys.platform.startswith("win") or os.name == "nt"
 
@@ -94,6 +94,20 @@ def get_short_version() -> str:
 
 
 VERSION_HISTORY = [
+    {
+        "version": "v2.17.0",
+        "date": "27/12/2026",
+        "title": "Dossiê da Placa de Rede, Sonda ARP L2 Ativa, Catálogo TDR, DNS Local no Benchmark e Controles do Painel",
+        "notes": [
+            "Nova área **🖧 Placa de Rede** (aba na tela principal + janela dedicada em `Ferramentas` / menu de placas / `NetworkInterfaceDialog` — `core/nic_hardware_engine.py`, `ui/nic_hardware_dialog.py`): inspeção profunda de hardware sem root mostrando fabricante, chipset, placa/subsistema OEM, revisão, IDs PCI/USB, formato físico e tamanho de conector/slot (PCIe x1..x16, M.2 2230, USB, Virtual), geração e largura de banda do barramento, consumo elétrico USB, alerta automático de gargalo (ex.: placa Gigabit em porta USB 2.0), IRQ/IOMMU/BARs, driver, firmware, modos suportados e do parceiro, Jumbo Frames/MTU, offloads de hardware, Ring Buffers, WoL, EEE, PTP, Wi-Fi e telemetria RX/TX em tempo real.",
+            "Sonda ARP L2 ativa em tempo real (`--arp-scan` em `native/l2_sniffer.c`, `active_arp_scan()` / `read_arp_states()` / `lookup_mac_for_ip()` em `core/scanner_engine.py`, `ScanWorker` em `main.py`): elimina falsos positivos de equipamentos desligados que permanecem no cache ARP do sistema operacional e corrige falso positivo de `ping.exe` no Windows (`Host de destino inacessível` com exit code 0), mantendo detecção confiável de hosts com firewall via ARP Reply ao vivo.",
+            "Catálogo de Compatibilidade TDR Real (PHY) (`TDR_COMPATIBLE_NICS` e `assess_nic_tdr_compatibility()` em `core/cable_diagnostic_engine.py`, banner dinâmico e tabela de referência em `ui/cable_diagnostic_dialog.py`): avalia automaticamente se o chipset/driver da placa selecionada suporta reflectometria TDR por hardware (`ethtool --cable-test`) e exibe chipsets compatíveis, parciais e não suportados.",
+            "Benchmark de Servidores DNS (`ui/internet_test_dialog.py`): inclusão automática e destaque visual dos servidores DNS atualmente configurados na placa de rede da máquina junto aos demais provedores do benchmark (sem duplicação quando o DNS local coincide com um provedor público, mantendo ordenação comparativa por latência e fallback `nmcli` no Linux).",
+            "Painel Monitor de Ping Dinâmico & Detalhes (`main.py`, `ui/ui_theme.py`): adicionados controles sutis de Minimizar (`−`/`▴`) e Maximizar (`□`/`❐`) ao lado do botão Fechar, totalmente sincronizados com o arraste do divisor (`QSplitter`) para recolher em barra ou expandir em tela cheia, além de guarda contra pintura em altura zero no osciloscópio.",
+            "Configurador IE / Edge (`main.py`, `ui/ie_camera_config_dialog.py`): ao clicar no botão `🌐 IE`, exibe primeiro uma janela explicativa detalhando tudo o que o processo faz no navegador (backup do Registro, motor IE, Modo IE/XML no Edge, ActiveX, Sites Confiáveis LAN, TLS legado e reversão) com opção `OK` ou `Cancelar`, além de confirmação explícita antes de aplicar as alterações.",
+            "Menu Ajuda (`main.py`): adicionado submenu `📥 Download` com links diretos para a página de Releases e para o repositório oficial do projeto no GitHub.",
+        ],
+    },
     {
         "version": "v2.16.1",
         "date": "09/12/2026",

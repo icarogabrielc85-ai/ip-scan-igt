@@ -877,6 +877,281 @@ static int run_cctv_l2_discovery(const char *interface, int timeout_sec) {
     return 0;
 }
 
+typedef struct {
+    uint32_t ip_host;
+    uint32_t ip_be;
+    struct timespec sent_ts;
+    int sent;
+    int replied;
+} arp_target_t;
+
+static int cmp_arp_target(const void *a, const void *b) {
+    uint32_t ia = ((const arp_target_t *)a)->ip_host;
+    uint32_t ib = ((const arp_target_t *)b)->ip_host;
+    if (ia < ib) return -1;
+    if (ia > ib) return 1;
+    return 0;
+}
+
+static double diff_ms_monotonic(const struct timespec *start, const struct timespec *end) {
+    double sec = (double)(end->tv_sec - start->tv_sec);
+    double nsec = (double)(end->tv_nsec - start->tv_nsec);
+    double ms = sec * 1000.0 + nsec / 1000000.0;
+    return ms < 0.05 ? 0.05 : ms;
+}
+
+static void drain_arp_replies(
+    int sock,
+    arp_target_t *targets,
+    size_t count,
+    size_t *replied_count,
+    int poll_timeout_ms
+) {
+    unsigned char buf[128];
+    struct pollfd pfd;
+    pfd.fd = sock;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+
+    int first = 1;
+    while (g_running) {
+        int rc = poll(&pfd, 1, first ? poll_timeout_ms : 0);
+        first = 0;
+        if (rc <= 0) {
+            break;
+        }
+        ssize_t n = recvfrom(sock, buf, sizeof(buf), 0, NULL, NULL);
+        if (n < 42) {
+            continue;
+        }
+        size_t arp_off = 14U;
+        uint16_t etype = (uint16_t)((buf[12] << 8) | buf[13]);
+        if (etype == 0x8100U && n >= 46) {
+            etype = (uint16_t)((buf[16] << 8) | buf[17]);
+            arp_off = 18U;
+        }
+        if (etype != 0x0806U || (size_t)n < arp_off + 28U) {
+            continue;
+        }
+        const unsigned char *arp = buf + arp_off;
+        uint16_t htype = (uint16_t)((arp[0] << 8) | arp[1]);
+        uint16_t ptype = (uint16_t)((arp[2] << 8) | arp[3]);
+        uint16_t opcode = (uint16_t)((arp[6] << 8) | arp[7]);
+        if (htype != 1U || ptype != 0x0800U || arp[4] != 6U || arp[5] != 4U || opcode != 2U) {
+            continue;
+        }
+        uint32_t spa_be = 0;
+        memcpy(&spa_be, arp + 14, 4);
+        arp_target_t key;
+        memset(&key, 0, sizeof(key));
+        key.ip_host = ntohl(spa_be);
+
+        arp_target_t *found = (arp_target_t *)bsearch(&key, targets, count, sizeof(arp_target_t), cmp_arp_target);
+        if (!found || found->replied) {
+            continue;
+        }
+
+        /* Ignora MACs zerados ou broadcast */
+        const unsigned char *sha = arp + 8;
+        if ((sha[0] == 0 && sha[1] == 0 && sha[2] == 0 && sha[3] == 0 && sha[4] == 0 && sha[5] == 0) ||
+            (sha[0] == 0xff && sha[1] == 0xff && sha[2] == 0xff && sha[3] == 0xff && sha[4] == 0xff && sha[5] == 0xff)) {
+            continue;
+        }
+
+        found->replied = 1;
+        (*replied_count)++;
+
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double rtt_ms = found->sent ? diff_ms_monotonic(&found->sent_ts, &now) : 0.35;
+
+        struct in_addr ina;
+        ina.s_addr = spa_be;
+        char ip_str[INET_ADDRSTRLEN];
+        if (inet_ntop(AF_INET, &ina, ip_str, sizeof(ip_str)) != NULL) {
+            printf("ARP_ALIVE:%s:%02X:%02X:%02X:%02X:%02X:%02X:%.2f\n",
+                   ip_str,
+                   sha[0], sha[1], sha[2], sha[3], sha[4], sha[5],
+                   rtt_ms);
+        }
+    }
+}
+
+static int run_active_arp_scan(const char *interface, int timeout_ms) {
+    if (!interface || strlen(interface) == 0) {
+        fprintf(stderr, "ERROR_INTERFACE: empty interface name\n");
+        return 3;
+    }
+    if (timeout_ms < 200) timeout_ms = 200;
+    if (timeout_ms > 5000) timeout_ms = 5000;
+
+    int sock = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ARP));
+    if (sock < 0) {
+        fprintf(stderr, "ERROR_PERMISSION: %s\n", strerror(errno));
+        return 1;
+    }
+
+    struct ifreq ifr;
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFINDEX, &ifr) < 0) {
+        fprintf(stderr, "ERROR_INTERFACE: %s (%s)\n", interface, strerror(errno));
+        close(sock);
+        return 3;
+    }
+    int ifindex = ifr.ifr_ifindex;
+
+    unsigned char our_mac[6];
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFHWADDR, &ifr) < 0) {
+        fprintf(stderr, "ERROR_MAC: %s (%s)\n", interface, strerror(errno));
+        close(sock);
+        return 4;
+    }
+    memcpy(our_mac, ifr.ifr_hwaddr.sa_data, 6);
+
+    uint32_t our_ip_be = 0;
+    memset(&ifr, 0, sizeof(ifr));
+    snprintf(ifr.ifr_name, sizeof(ifr.ifr_name), "%s", interface);
+    if (ioctl(sock, SIOCGIFADDR, &ifr) == 0 && ifr.ifr_addr.sa_family == AF_INET) {
+        struct sockaddr_in *sin = (struct sockaddr_in *)&ifr.ifr_addr;
+        our_ip_be = sin->sin_addr.s_addr;
+    }
+
+    struct sockaddr_ll sll;
+    memset(&sll, 0, sizeof(sll));
+    sll.sll_family = AF_PACKET;
+    sll.sll_protocol = htons(ETH_P_ARP);
+    sll.sll_ifindex = ifindex;
+    if (bind(sock, (struct sockaddr *)&sll, sizeof(sll)) < 0) {
+        fprintf(stderr, "ERROR_BIND: %s (%s)\n", interface, strerror(errno));
+        close(sock);
+        return 4;
+    }
+
+    size_t cap = 512;
+    size_t count = 0;
+    arp_target_t *targets = (arp_target_t *)calloc(cap, sizeof(arp_target_t));
+    if (!targets) {
+        close(sock);
+        return 5;
+    }
+
+    char line[128];
+    while (fgets(line, sizeof(line), stdin) != NULL) {
+        char *p = line;
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        char *end = p + strlen(p);
+        while (end > p && (end[-1] == ' ' || end[-1] == '\t' || end[-1] == '\r' || end[-1] == '\n')) {
+            *(--end) = '\0';
+        }
+        if (*p == '\0') continue;
+
+        struct in_addr ina;
+        if (inet_pton(AF_INET, p, &ina) != 1) continue;
+        if (ina.s_addr == our_ip_be) continue;
+
+        if (count >= 65536U) break;
+        if (count == cap) {
+            size_t new_cap = cap * 2U;
+            if (new_cap > 65536U) new_cap = 65536U;
+            arp_target_t *tmp = (arp_target_t *)realloc(targets, new_cap * sizeof(arp_target_t));
+            if (!tmp) break;
+            targets = tmp;
+            cap = new_cap;
+        }
+        memset(&targets[count], 0, sizeof(arp_target_t));
+        targets[count].ip_be = ina.s_addr;
+        targets[count].ip_host = ntohl(ina.s_addr);
+        count++;
+    }
+
+    if (count == 0) {
+        printf("ARP_SCAN_DONE\n");
+        fflush(stdout);
+        free(targets);
+        close(sock);
+        return 0;
+    }
+
+    qsort(targets, count, sizeof(arp_target_t), cmp_arp_target);
+
+    /* Remove duplicatas */
+    size_t unique = 0;
+    for (size_t i = 0; i < count; i++) {
+        if (unique == 0 || targets[i].ip_host != targets[unique - 1].ip_host) {
+            if (unique != i) {
+                targets[unique] = targets[i];
+            }
+            unique++;
+        }
+    }
+    count = unique;
+
+    unsigned char frame[42];
+    memset(frame, 0, sizeof(frame));
+    memset(frame, 0xff, 6);               /* Ethernet DST: broadcast */
+    memcpy(frame + 6, our_mac, 6);        /* Ethernet SRC */
+    frame[12] = 0x08;
+    frame[13] = 0x06;                     /* EtherType: ARP */
+    frame[14] = 0x00;
+    frame[15] = 0x01;                     /* HTYPE: Ethernet */
+    frame[16] = 0x08;
+    frame[17] = 0x00;                     /* PTYPE: IPv4 */
+    frame[18] = 6;                        /* HLEN */
+    frame[19] = 4;                        /* PLEN */
+    frame[20] = 0x00;
+    frame[21] = 0x01;                     /* OPCODE: ARP Request */
+    memcpy(frame + 22, our_mac, 6);       /* SHA */
+    memcpy(frame + 28, &our_ip_be, 4);    /* SPA */
+
+    struct sockaddr_ll dst_sll;
+    memset(&dst_sll, 0, sizeof(dst_sll));
+    dst_sll.sll_family = AF_PACKET;
+    dst_sll.sll_ifindex = ifindex;
+    dst_sll.sll_halen = ETH_ALEN;
+    memset(dst_sll.sll_addr, 0xff, ETH_ALEN);
+
+    size_t replied_count = 0;
+    int rounds = (count <= 1024U) ? 2 : 1;
+
+    for (int r = 0; r < rounds && g_running && replied_count < count; r++) {
+        for (size_t i = 0; i < count && g_running; i++) {
+            if (targets[i].replied) continue;
+            memcpy(frame + 38, &targets[i].ip_be, 4);
+            clock_gettime(CLOCK_MONOTONIC, &targets[i].sent_ts);
+            targets[i].sent = 1;
+            (void)sendto(sock, frame, sizeof(frame), 0, (struct sockaddr *)&dst_sll, sizeof(dst_sll));
+            if ((i & 15U) == 15U) {
+                drain_arp_replies(sock, targets, count, &replied_count, 2);
+            }
+        }
+        drain_arp_replies(sock, targets, count, &replied_count, r == 0 && rounds > 1 ? 120 : 20);
+    }
+
+    struct timespec wait_start;
+    clock_gettime(CLOCK_MONOTONIC, &wait_start);
+    while (g_running && replied_count < count) {
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        double elapsed = diff_ms_monotonic(&wait_start, &now);
+        if (elapsed >= (double)timeout_ms) {
+            break;
+        }
+        int rem = timeout_ms - (int)elapsed;
+        if (rem > 50) rem = 50;
+        if (rem < 5) rem = 5;
+        drain_arp_replies(sock, targets, count, &replied_count, rem);
+    }
+
+    printf("ARP_SCAN_DONE\n");
+    fflush(stdout);
+    free(targets);
+    close(sock);
+    return 0;
+}
+
 int main(int argc, char *argv[]) {
     char *interface = NULL;
     int timeout_sec = 35;
@@ -900,6 +1175,11 @@ int main(int argc, char *argv[]) {
             int d_timeout = (argc >= 4) ? atoi(argv[3]) : 3;
             install_signal_handlers();
             return run_cctv_l2_discovery(argc >= 3 ? argv[2] : "", d_timeout);
+        }
+        if (strcmp(argv[1], "--arp-scan") == 0) {
+            int a_timeout_ms = (argc >= 4) ? atoi(argv[3]) : 900;
+            install_signal_handlers();
+            return run_active_arp_scan(argc >= 3 ? argv[2] : "", a_timeout_ms);
         }
         interface = argv[1];
     }

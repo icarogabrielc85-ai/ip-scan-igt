@@ -123,6 +123,12 @@ class NetworkInterfaceDialog(QDialog):
         bottom_box.addWidget(self.lbl_selected_hint)
         bottom_box.addStretch()
 
+        self.btn_hw_details = QPushButton("🔍 Hardware Completo...")
+        self.btn_hw_details.setFixedHeight(34)
+        self.btn_hw_details.setToolTip("Abrir dossiê técnico completo (chipset, marca, modelo, formato, barramento e capacidades)")
+        self.btn_hw_details.clicked.connect(self.open_hardware_details)
+        bottom_box.addWidget(self.btn_hw_details)
+
         self.btn_select = QPushButton("✔  Usar Placa Selecionada")
         self.btn_select.setFixedHeight(34)
         self.btn_select.setEnabled(False)
@@ -219,6 +225,20 @@ class NetworkInterfaceDialog(QDialog):
         self.btn_select.setEnabled(False)
         self.selected_info = None
         self.lbl_selected_hint.setText("Nenhuma placa selecionada.")
+
+    def open_hardware_details(self):
+        from ui.nic_hardware_dialog import NicHardwareDialog
+        iface_name = (self.selected_info or {}).get("name") or self.current_interface
+        is_dark = (
+            self._is_dark_override
+            if self._is_dark_override is not None
+            else (getattr(self.parent(), "is_dark_mode", False) if self.parent() else False)
+        )
+        dlg = NicHardwareDialog(self, current_interface=iface_name, is_dark=is_dark)
+        try:
+            dlg.exec_()
+        finally:
+            dlg.deleteLater()
 
     def on_item_double_clicked(self, item):
         self.accept_selection()

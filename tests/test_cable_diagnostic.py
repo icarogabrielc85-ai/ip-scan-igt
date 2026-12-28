@@ -11,7 +11,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PyQt5.QtWidgets import QApplication
 
 from core.cable_diagnostic_engine import (
+    TDR_COMPATIBLE_NICS,
     CableDiagResult,
+    assess_nic_tdr_compatibility,
     diagnose_nic_cable,
     get_nic_hardware_info,
 )
@@ -119,6 +121,26 @@ def run_tests():
     assert dlg.stack.currentIndex() == 0
     assert dlg.lbl_big_length.text() != ""
     assert dlg.combo_iface.count() >= 0
+    assert dlg.table_tdr_compat.rowCount() == len(TDR_COMPATIBLE_NICS)
+    assert len(TDR_COMPATIBLE_NICS) >= 5
+    assert assess_nic_tdr_compatibility("Marvell Alaska 88E1512", "marvell", is_linux=True)["status"] == "compatible"
+    assert assess_nic_tdr_compatibility("Realtek RTL8111/8168", "r8169", is_linux=True)["status"] == "unsupported"
+    assert assess_nic_tdr_compatibility("Intel I219-V", "e1000e", is_linux=True)["status"] == "unsupported"
+    assert assess_nic_tdr_compatibility("Marvell 88E1512", "marvell", is_linux=False)["status"] == "unsupported"
+
+    dlg._on_cable_diag_success(
+        CableDiagResult(
+            interface_name="enp8s0",
+            nic_model="Realtek RTL8111/8168/8411",
+            nic_driver="r8169",
+            link_up=True,
+            speed_mbps=1000,
+            duplex="Full",
+        )
+    )
+    app.processEvents()
+    assert "Sem Suporte" in dlg.lbl_tdr_compat_badge.text()
+    assert "r8169" in dlg.lbl_tdr_compat_summary.text()
 
     dlg.switch_to_wifi()
     app.processEvents()

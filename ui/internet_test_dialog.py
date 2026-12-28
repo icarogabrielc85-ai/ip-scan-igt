@@ -504,7 +504,23 @@ def get_interface_configured_dns() -> List[str]:
         except Exception:
             pass
 
-        # 2. /run/systemd/resolve/resolv.conf and /etc/resolv.conf
+        # 2. NetworkManager fallback (nmcli) if resolvectl returned nothing
+        if not dns_servers:
+            try:
+                out = subprocess.check_output(
+                    ["nmcli", "-t", "-f", "IP4.DNS", "dev", "show"],
+                    text=True,
+                    stderr=subprocess.DEVNULL,
+                    timeout=1.5,
+                )
+                for m in re.finditer(r"([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)", out):
+                    ip = m.group(1)
+                    if ip not in dns_servers and not ip.startswith("127."):
+                        dns_servers.append(ip)
+            except Exception:
+                pass
+
+        # 3. /run/systemd/resolve/resolv.conf and /etc/resolv.conf
         for fpath in ["/run/systemd/resolve/resolv.conf", "/etc/resolv.conf"]:
             if os.path.exists(fpath):
                 try:
@@ -707,12 +723,60 @@ class InternetTestWorker(QThread):
         if self._is_cancelled:
             return
 
-        # 2. Assemble test targets list strictly for public DNS benchmark
-        targets = []
+        # 2. Detect active machine DNS servers and include them in the benchmark list
+        local_dns_ips = get_interface_configured_dns()
+        local_dns_meta = {}
+        for idx, d_ip in enumerate(local_dns_ips):
+            if len(local_dns_ips) == 1:
+                role = "Atual"
+            elif idx == 0:
+                role = "Primário"
+            elif idx == 1:
+                role = "Secundário"
+            else:
+                role = f"#{idx + 1}"
+            local_dns_meta[d_ip] = {"role": role, "index": idx}
+
         active_targets = self.dns_targets if self.dns_targets is not None else load_dns_targets()
+        configured_ips = {p.get("ip", "").strip() for p in active_targets if p.get("ip")}
+
+        targets = []
+        # Inject machine DNS servers that are not already in the public/custom benchmark list
+        for d_ip in local_dns_ips:
+            if d_ip not in configured_ips:
+                meta = local_dns_meta[d_ip]
+                role = meta["role"]
+                prov_name = (
+                    "DNS da Máquina"
+                    if role == "Atual"
+                    else f"DNS da Máquina ({role})"
+                )
+                targets.append({
+                    "provider": prov_name,
+                    "ip": d_ip,
+                    "category": "DNS da Máquina",
+                    "feature": "★ DNS em uso nesta máquina",
+                    "icon": "🖥️",
+                    "is_dns": True,
+                    "is_local_dns": True,
+                    "is_local_only": True,
+                    "local_dns_role": role,
+                    "local_dns_index": meta["index"],
+                })
+
         for p in active_targets:
             p_copy = dict(p)
             p_copy["is_dns"] = True
+            p_ip = p_copy.get("ip", "").strip()
+            if p_ip in local_dns_meta:
+                meta = local_dns_meta[p_ip]
+                p_copy["is_local_dns"] = True
+                p_copy["is_local_only"] = False
+                p_copy["local_dns_role"] = meta["role"]
+                p_copy["local_dns_index"] = meta["index"]
+            else:
+                p_copy["is_local_dns"] = False
+                p_copy["is_local_only"] = False
             targets.append(p_copy)
 
         total_targets = len(targets)
@@ -729,25 +793,6 @@ class InternetTestWorker(QThread):
                 "ping_avg": p_avg,
                 "packet_loss": loss,
                 "is_dns": False,
-            }
-
-        # Local DNS test (for KPI summary & comparison)
-        local_dns_ips = get_interface_configured_dns()
-        def _test_local_dns(d_ip, idx):
-            if self._is_cancelled:
-                return None
-            dns_rtt, dns_ok = query_dns_latency(d_ip)
-            p_min, p_avg, p_max, loss = ping_target_stats(d_ip, count=3, timeout_sec=1)
-            score = dns_rtt if (dns_rtt is not None) else (p_avg if p_avg is not None else 9999.0)
-            return {
-                "provider": f"DNS da Placa {'(Primário)' if idx == 0 else '(Secundário)'}",
-                "ip": d_ip,
-                "dns_rtt": dns_rtt,
-                "dns_ok": dns_ok,
-                "ping_avg": p_avg,
-                "packet_loss": loss,
-                "score_latency": score,
-                "is_dns": True,
             }
 
         # 3. Test targets in parallel using thread pool
@@ -806,13 +851,10 @@ class InternetTestWorker(QThread):
 
         tested_count = 0
         gw_future = None
-        local_dns_futures = []
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=10) as executor:
             if self.gateway_ip and self.gateway_ip != "N/D":
                 gw_future = executor.submit(_test_gateway)
-            for idx, d_ip in enumerate(local_dns_ips):
-                local_dns_futures.append(executor.submit(_test_local_dns, d_ip, idx))
 
             future_to_item = {executor.submit(_test_single_target, item): item for item in targets}
             for future in concurrent.futures.as_completed(future_to_item):
@@ -833,7 +875,10 @@ class InternetTestWorker(QThread):
         fastest_dns = min(dns_results, key=lambda x: x["score_latency"]) if dns_results else None
 
         gw_res = gw_future.result() if gw_future else None
-        local_dns_res = [f.result() for f in local_dns_futures if f.result() is not None]
+        local_dns_res = sorted(
+            [r for r in results if r.get("is_local_dns")],
+            key=lambda x: x.get("local_dns_index", 99),
+        )
 
         summary = {
             "public_ip": pub_info.get("ip", "N/D"),
@@ -2673,6 +2718,14 @@ class InternetQualityDialog(QDialog):
         item_ip = self.table.item(row, 1)
         if not item_ip:
             return
+        raw = getattr(item_ip, "raw_data", None) or {}
+        if raw.get("is_local_only"):
+            QMessageBox.information(
+                self,
+                "DNS da Máquina",
+                "Este servidor DNS é detectado automaticamente na interface de rede desta máquina e não faz parte da lista editável.",
+            )
+            return
         name_str = item_name.text().strip() if item_name else ""
         ip_str = item_ip.text().strip()
 
@@ -2730,11 +2783,34 @@ class InternetQualityDialog(QDialog):
         row = self.table.rowCount()
         self.table.insertRow(row)
 
+        is_local = bool(res.get("is_local_dns"))
+        is_local_only = bool(res.get("is_local_only"))
+        local_role = res.get("local_dns_role", "")
+        local_bg = QColor(147, 51, 234, 48) if self.is_dark else QColor(243, 232, 255)
+        local_fg = "#e9d5ff" if self.is_dark else "#6b21a8"
+        local_accent = "#c084fc" if self.is_dark else "#7e22ce"
+        local_tooltip = (
+            f"Servidor DNS configurado atualmente na interface de rede desta máquina ({res['ip']})"
+            if is_local else ""
+        )
+
         # 0. Provider name with icon
         icon = res.get("icon", "🌐")
-        item_prov = NumericTableWidgetItem(f"{icon}  {res['provider']}", sort_key=res['provider'], raw_data=res)
+        if is_local:
+            if is_local_only:
+                prov_label = f"🖥️  {res['provider']}  [EM USO]"
+            else:
+                role_tag = f"DNS DA MÁQUINA • {local_role}" if local_role and local_role != "Atual" else "DNS DA MÁQUINA"
+                prov_label = f"🖥️  {res['provider']}  [{role_tag}]"
+        else:
+            prov_label = f"{icon}  {res['provider']}"
+
+        item_prov = NumericTableWidgetItem(prov_label, sort_key=res['provider'], raw_data=res)
         item_prov.setFont(QFont("", -1, QFont.Bold))
-        item_prov.setForeground(QColor(self.c_text_main))
+        item_prov.setForeground(QColor(local_fg if is_local else self.c_text_main))
+        if is_local:
+            item_prov.setBackground(local_bg)
+            item_prov.setToolTip(local_tooltip)
         self.table.setItem(row, 0, item_prov)
 
         # 1. IP (Monospace)
@@ -2748,8 +2824,13 @@ class InternetQualityDialog(QDialog):
         item_ip.setTextAlignment(Qt.AlignCenter)
         font_mono = QFont("JetBrains Mono", -1)
         font_mono.setStyleHint(QFont.Monospace)
+        if is_local:
+            font_mono.setBold(True)
         item_ip.setFont(font_mono)
-        item_ip.setForeground(QColor(self.c_accent))
+        item_ip.setForeground(QColor(local_accent if is_local else self.c_accent))
+        if is_local:
+            item_ip.setBackground(local_bg)
+            item_ip.setToolTip(local_tooltip)
         self.table.setItem(row, 1, item_ip)
 
         # 2. Ping ICMP Avg
@@ -2774,6 +2855,9 @@ class InternetQualityDialog(QDialog):
         item_ping.setTextAlignment(Qt.AlignCenter)
         item_ping.setFont(QFont("", -1, QFont.Bold))
         item_ping.setForeground(QColor(p_color))
+        if is_local:
+            item_ping.setBackground(local_bg)
+            item_ping.setToolTip(local_tooltip)
         self.table.setItem(row, 2, item_ping)
 
         # 3. DNS Query RTT
@@ -2800,6 +2884,9 @@ class InternetQualityDialog(QDialog):
         item_dns.setTextAlignment(Qt.AlignCenter)
         item_dns.setFont(QFont("", -1, QFont.Bold))
         item_dns.setForeground(QColor(d_color))
+        if is_local:
+            item_dns.setBackground(local_bg)
+            item_dns.setToolTip(local_tooltip)
         self.table.setItem(row, 3, item_dns)
 
         # 4. Packet Loss
@@ -2812,6 +2899,10 @@ class InternetQualityDialog(QDialog):
             item_loss.setBackground(QColor(239, 68, 68, 30 if self.is_dark else 25))
         else:
             item_loss.setForeground(QColor("#10b981" if self.is_dark else "#16a34a"))
+            if is_local:
+                item_loss.setBackground(local_bg)
+        if is_local:
+            item_loss.setToolTip(local_tooltip)
         self.table.setItem(row, 4, item_loss)
 
         # 5. Rating badge
@@ -2849,12 +2940,31 @@ class InternetQualityDialog(QDialog):
         item_rating.setFont(QFont("", -1, QFont.Bold))
         item_rating.setForeground(QColor(badge_fg))
         item_rating.setBackground(badge_bg)
+        if is_local:
+            item_rating.setToolTip(local_tooltip)
         self.table.setItem(row, 5, item_rating)
 
         # 6. Feature/Highlight
-        item_feat = NumericTableWidgetItem(res.get("feature", ""), sort_key=res.get("feature", ""), raw_data=res)
+        base_feat = res.get("feature", "")
+        if is_local:
+            if is_local_only or not base_feat:
+                feat_text = "★ DNS em uso nesta máquina"
+            else:
+                feat_text = f"★ DNS da Máquina • {base_feat}"
+            feat_sort = f" 1_local_{base_feat}"
+        else:
+            feat_text = base_feat
+            feat_sort = base_feat
+
+        item_feat = NumericTableWidgetItem(feat_text, sort_key=feat_sort, raw_data=res)
         item_feat.setTextAlignment(Qt.AlignCenter)
-        item_feat.setForeground(QColor(self.c_text_sub))
+        if is_local:
+            item_feat.setFont(QFont("", -1, QFont.Bold))
+            item_feat.setForeground(QColor(local_accent))
+            item_feat.setBackground(local_bg)
+            item_feat.setToolTip(local_tooltip)
+        else:
+            item_feat.setForeground(QColor(self.c_text_sub))
         self.table.setItem(row, 6, item_feat)
 
     def on_finished(self, summary: dict):
@@ -2894,10 +3004,12 @@ class InternetQualityDialog(QDialog):
             )
 
             for r in range(self.table.rowCount()):
-                if self.table.item(r, 1) and self.table.item(r, 1).text() == fastest["ip"]:
+                item_ip = self.table.item(r, 1)
+                if item_ip and item_ip.text() == fastest["ip"]:
                     item_dest = self.table.item(r, 6)
                     if item_dest:
-                        item_dest.setText("🏆 Mais Rápido!")
+                        is_local_fastest = bool((getattr(item_ip, "raw_data", None) or {}).get("is_local_dns"))
+                        item_dest.setText("🏆 Mais Rápido • DNS da Máquina!" if is_local_fastest else "🏆 Mais Rápido!")
                         item_dest.setFont(QFont("", -1, QFont.Bold))
                         if isinstance(item_dest, NumericTableWidgetItem):
                             item_dest.sort_key = "  0_champion"
